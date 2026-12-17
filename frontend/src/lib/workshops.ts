@@ -12,6 +12,8 @@
  * (`importBody`: `workshops: [{slug, skip_chapters?}]`).
  */
 
+import type { WorkshopRole } from "./walkthrough";
+
 export interface WorkshopInfo {
   slug: string;
   title: string;
@@ -46,6 +48,8 @@ export interface PreviewStep {
   note: boolean;
   /** The chapter the step is IN (W2e): what the ticks group by and `skip_chapters` names; "" before the first heading. */
   in_chapter: string;
+  /** W2f: the Overview (the guide's opening diagram and intro) or the Closing (the figure after its last step), each a chapter of its own; absent for the guide's own steps. */
+  role?: WorkshopRole;
 }
 
 export interface PreviewCounts { steps: number; chapters: number; pictures: number; to_capture: number }

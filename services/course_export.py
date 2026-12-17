@@ -135,6 +135,8 @@ NO_TEXT_REASON = "It has no text to find it by in the guide."
 WRITE_FAILED_MESSAGE = "Could not write {path} into the course: {reason}. Nothing was changed: download the zip instead."
 NO_PICTURE_REASON = "No picture yet."
 GUIDE_PICTURE_REASON = "Its picture is the guide's own: already in the guide."
+#: W2f: the video's Overview or Closing, made from the guide's opening or its figure after the last step.
+FRAME_REASON = "The video's Overview or Closing: no item of the guide is its, so nothing is written for it."
 MISSING_FILE_REASON = "Its picture file is missing from the walkthrough."
 
 
@@ -650,10 +652,13 @@ def compute(rec: dict, player: bool = False) -> Plan:
     steps = list(rec.get("steps") or [])
     plan = Plan(rec=rec, course=course, course_dir=course_dir, player=player)
 
-    # The chapter each step is in (the latest chapter name at or before it): the figure's caption.
+    # The chapter each step is in (the latest chapter name at or before it): the figure's caption. The frame's
+    # chapters (W2f: "Overview", "Closing") are the video's, not the guide's: a step before the guide's first
+    # heading is still captioned by the walkthrough's name.
     captions, chapter = [], ""
     for step in steps:
-        chapter = (step.get("chapter") or "").strip() or chapter
+        if walkthroughs.source_role(step.get("source")) is None:
+            chapter = (step.get("chapter") or "").strip() or chapter
         captions.append(chapter or (rec.get("name") or ""))
 
     # The steps grouped by their workshop (E4): with ONE workshop every step is its (a step added from a still is
@@ -661,13 +666,17 @@ def compute(rec: dict, player: bool = False) -> Plan:
     # the step has no guide to go into: nothing is guessed.
     members: dict[str, list[tuple[int, dict]]] = {workshop["slug"]: [] for workshop, _text in parts}
     for index, step in enumerate(steps):
+        row = {"number": index + 1, "step_id": step["id"], "text": one_line(step.get("text") or "")}
+        if walkthroughs.source_role(step.get("source")) is not None:
+            # W2f: the video's Overview and Closing have no item in the guide - never placed, captured or not.
+            plan.homeless_skipped.append({**row, "reason": FRAME_REASON})
+            continue
         slug = step_slug(step)
         if slug is None and len(members) == 1:
             slug = next(iter(members))
         if slug in members:
             members[slug].append((index, step))
             continue
-        row = {"number": index + 1, "step_id": step["id"], "text": one_line(step.get("text") or "")}
         if not walkthroughs.has_picture(step):
             plan.homeless_skipped.append({**row, "reason": NO_PICTURE_REASON})
         elif walkthroughs.has_guide_picture(step):

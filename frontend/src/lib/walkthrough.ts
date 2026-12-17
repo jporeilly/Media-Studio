@@ -93,8 +93,11 @@ export interface CaptureSource { capture_id: string; annotated: boolean }
 /**
  * A step imported from a course workshop (W2). Once a capture replaced its picture (W2c) it keeps the workshop's
  * fields - `image` then null, the picture no longer the guide's - with the capture's `capture_id` and `annotated`.
+ * `role` (W2f) marks the video's Overview or Closing: made from the guide's opening, or from the figure after its
+ * last step, not from an item of it - so Export to course never writes it in; kept through every capture.
  */
-export interface WorkshopSource { course: string; slug: string; image: string | null; alt: string; launcher: string | null; capture_id?: string; annotated?: boolean }
+export type WorkshopRole = "overview" | "closing";
+export interface WorkshopSource { course: string; slug: string; image: string | null; alt: string; launcher: string | null; role?: WorkshopRole; capture_id?: string; annotated?: boolean }
 export type StepSource = CaptureSource | WorkshopSource;
 /** Where an imported step is in its guide (W2c): set by the import, kept by the server through every save. */
 export interface StepAnchor { key: string; ordinal: number }
