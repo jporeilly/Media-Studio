@@ -28,6 +28,8 @@ export const MAX_INSTRUCTION_CHARS = 2000;
 export const MAX_CHAPTER_CHARS = 80;
 /** Characters of a step's note - the guide's "Under the hood" hint an import keeps for the narrated video to come (the server: MAX_NOTE_CHARS). */
 export const MAX_NOTE_CHARS = 4000;
+/** A step's written narration (course videos, V2; services/walkthroughs.py MAX_NARRATION_CHARS). */
+export const MAX_NARRATION_CHARS = 1000;
 /** Characters of the walkthrough's name (the server: MAX_NAME_CHARS). */
 export const MAX_NAME_CHARS = 120;
 /** A hotspot's sides, at least (the server: MIN_HOTSPOT_SIDE). */
@@ -127,6 +129,12 @@ export interface Step {
   chapter: string;
   /** The guide's "Under the hood" hint an import kept (W2): for the narrated video to come; the player does not show it. */
   note: string;
+  /**
+   * What the video's voice says at this step when it is written (course videos, V2: the writer's line or the author's,
+   * at most MAX_NARRATION_CHARS); "" - or absent, in a record from before the field - means the guide's words are read
+   * as they are. The builder neither edits nor sends it: a save without the key keeps what is stored.
+   */
+  narration?: string;
   /** Where the picture came from: informational only. */
   source: StepSource | null;
   /**
@@ -502,8 +510,14 @@ export const SAVE_BEFORE_VIDEO = {
 export const NO_NOTES = "No step has a note.";
 export const NO_HOTSPOTS = "No step has a hotspot.";
 
-/** The body of `POST /api/walkthroughs/{wid}/video`: the project's name, the notes narrated, the zoom. */
-export interface MakeVideoBody { name: string; notes: boolean; zoom: boolean }
+/**
+ * The body of `POST /api/walkthroughs/{wid}/video`: the project's name, the notes narrated, the zoom, and whether the
+ * steps are grouped by picture into beats (course videos, V1: on by default - a picture-less run of steps becomes one
+ * numbered card; off, one slide per step as before).
+ */
+export interface MakeVideoBody { name: string; notes: boolean; zoom: boolean; group: boolean }
+export const GROUP_LABEL = "Group steps by picture";
+export const GROUP_HINT = "Steps without a picture of their own are read over one numbered card, up to the next picture or chapter; off, every step is a slide.";
 /** Its answer: the project made and its generate job, already running. */
 export interface MadeVideo { project_id: string; job_id: string }
 

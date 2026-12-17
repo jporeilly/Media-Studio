@@ -19,7 +19,11 @@ project, one after the publish keeps the Vimeo record, so the project page's own
 
 from __future__ import annotations
 
-from services import course_export, course_video, walkthroughs, workshops
+from dataclasses import dataclass
+from typing import Any, Callable, Optional
+
+from services import course_export, course_video, jobs, studio_settings, vimeo, walkthroughs, workshops
+from services import projects as store
 
 #: The job's kind: the builder and the canvas follow it; the project page shows it on the Generate card.
 JOB_KIND = "video_to_course"
@@ -49,6 +53,8 @@ DONE_NOT_PLACED = ("Done: {link} is on Vimeo. Allow export into the Courses fold
                    "copy the lines into the guide.")
 CANCELLED_PLACE_MESSAGE = "Cancelled before the link was placed; the video is on Vimeo ({link})."
 RENDER_CANCELLED_FALLBACK = "Render cancelled; the project is as it was."
+#: The render-only run's Done line (the course page's Render all: the MP4 on the project, nothing uploaded).
+DONE_RENDERED = "Done: the video is rendered on the project; publish it when it is right."
 
 #: The dialog's lines.
 NO_COURSE_LINE = ("This walkthrough came from no course workshop: the video is rendered and published to Vimeo; copy its "
@@ -72,11 +78,12 @@ def failed(phase: str, reason: str) -> str:
 
 # -- the progress --------------------------------------------------------------------------------------------------
 
-def render_progress(fraction: float, message: str = "") -> tuple[float, str]:
-    """The render's own progress mapped into 0-0.55 after "Rendering the video…" (its message kept word for word)."""
+def render_progress(fraction: float, message: str = "", to: float = RENDER_TO) -> tuple[float, str]:
+    """The render's own progress mapped into 0-0.55 after "Rendering the video…" (its message kept word for word);
+    into 0-``to`` when given (the render-only run maps it over the whole bar)."""
     share = max(0.0, min(1.0, float(fraction)))
     text = f"{RENDER_PREFIX} {message.strip()}" if (message or "").strip() else RENDER_PREFIX
-    return RENDER_TO * share, text
+    return to * share, text
 
 
 def publish_progress(fraction: float, message: str = "") -> tuple[float, str]:
@@ -99,6 +106,126 @@ def publish_progress(fraction: float, message: str = "") -> tuple[float, str]:
     else:
         text = UPLOAD_PREFIX
     return RENDER_TO + (UPLOAD_TO - RENDER_TO) * share, text
+
+
+# -- the job's work ------------------------------------------------------------------------------------------------------
+
+@dataclass
+class RunOptions:
+    """What one run of the chain needs, resolved by the caller before the job starts: the ``mode`` ("full" renders,
+    publishes and places; "place" places the existing video again; "render" renders alone, for review), the
+    walkthrough's id and the video's ``name``, the course ``source`` (None for a walkthrough from stills), the
+    render's ``prepared`` work (``api.routers.projects.prepare_generate``; None for "place"), the Vimeo ``token``,
+    ``privacy``, the course ``caption`` and ``welcome``, and the ``user`` the phases' audit rows name."""
+
+    mode: str
+    wid: str
+    name: str
+    source: dict | None
+    prepared: Any = None
+    token: str = ""
+    privacy: str = ""
+    caption: str = ""
+    welcome: bool = False
+    user: dict | None = None
+
+
+def course_of(source: dict) -> dict:
+    """The course part of the dialog's facts and the job's result: ``{course, slug, title}`` of the walkthrough's workshop."""
+    return {"course": str(source["course"]), "slug": course_export.source_slugs(source)[0], "title": source.get("title") or str(source["course"])}
+
+
+def run(record: dict, options: RunOptions, progress: Callable[[float, str], None], cancel_check: Optional[Callable[[], bool]] = None) -> dict:
+    """The ONE chain, as a job's work: the render (0-0.55, the Generate card's own work with its progress mapped in),
+    the upload to Vimeo and its processing (0.55-0.95), the place (0.95-1.0) - each phase's failure a ``RuntimeError``
+    with the phase's name before the service's own words, a cancel the phase's own with the result marked
+    ``cancelled`` and its ``phase``; "place" runs the place alone, "render" the render alone (``DONE_RENDERED``).
+    The phases' audit rows (``project.vimeo_publish``, ``walkthrough.place_video``) are written here, as the single
+    route always wrote them. Called by the single route (``api.routers.video_to_course``) and by the course queue
+    (``services.course_videos``) alike. Returns the job's result: the project, the Vimeo record, the link, the course,
+    whether the link was placed, the guide, the files written and - with the setting off - the figure's lines."""
+    from api.audit import PROJECT_VIMEO_PUBLISH, WALKTHROUGH_PLACE_VIDEO, audit  # lazy: the audit store is the API's
+    from api.routers.vimeo import default_description  # lazy: the transcript the publish describes the video with
+
+    cancel_check = cancel_check or jobs.cancel_check_here()
+    pid = record["id"]
+    name = record.get("name") or options.name
+    source = options.source
+    if options.mode in ("full", "render"):
+        # -- the render (0-0.55, or the whole bar alone): the Generate card's own job, run here, its progress mapped in.
+        closing = {"line": ""}
+        to = 1.0 if options.mode == "render" else RENDER_TO
+
+        def render_sub(fraction: float, message: str = "") -> None:
+            if fraction >= 1.0 and message:
+                closing["line"] = message
+            progress(*render_progress(fraction, message, to=to))
+
+        try:
+            rendered = options.prepared.work(render_sub)
+        except Exception as exc:  # noqa: BLE001 - the render's own words, after the phase's name
+            raise RuntimeError(failed(RENDER_PHASE, str(exc))) from None
+        if isinstance(rendered, dict) and rendered.get("cancelled"):
+            progress(1.0, closing["line"] or RENDER_CANCELLED_FALLBACK)
+            return {"cancelled": True, "phase": "render", "project_id": pid}
+        current = store.get_project(pid) or record
+        if not current.get("output_video"):
+            raise RuntimeError(failed(RENDER_PHASE, vimeo.NO_VIDEO_MESSAGE))
+        if options.mode == "render":
+            progress(1.0, DONE_RENDERED)
+            return {"project_id": pid, "vimeo": current.get("vimeo"), "link": "", "course": course_of(source) if source else None,
+                    "placed": False, "guide": None, "written": [], "lines": [], "allowed": studio_settings.courses_export_allowed(), "rendered": True}
+        # -- the upload (0.55-0.85) and Vimeo's processing (0.85-0.95).
+        path = store.PROJECTS_DIR / pid / current["output_video"]
+        try:
+            published = vimeo.publish(
+                path, token=options.token, title=name, description=default_description(current), privacy=options.privacy,
+                progress=lambda f, m="": progress(*publish_progress(f, m)), cancel_check=cancel_check,
+            )
+        except vimeo.VimeoError as exc:
+            raise RuntimeError(failed(UPLOAD_PHASE, str(exc))) from None
+        if published is None:
+            progress(1.0, vimeo.CANCELLED_MESSAGE)
+            return {"cancelled": True, "phase": "publish", "project_id": pid}
+        with store.project_lock(pid):
+            current = store.get_project(pid) or current
+            old = current.get("vimeo") or {}
+            previous = ([str(old["id"])] + [str(x) for x in (old.get("previous") or [])]) if old.get("id") else []
+            current["vimeo"] = {**published, "previous": previous}
+            store.save_project(current)
+        audit(PROJECT_VIMEO_PUBLISH, user=options.user, entity="project", entity_id=pid,
+              detail=f"{current.get('name') or name} -> vimeo {published['id']} ({published['privacy']})")
+    else:
+        current = store.get_project(pid) or record
+    vimeo_now = vimeo_view(current)
+    link = vimeo_now["link"] if vimeo_now else ""
+    result = {"project_id": pid, "vimeo": current.get("vimeo"), "link": link, "course": course_of(source) if source else None,
+              "placed": False, "guide": None, "written": [], "lines": [], "allowed": studio_settings.courses_export_allowed()}
+    if source is None:
+        progress(1.0, done_line(link, course=False, allowed=True, guide=None, written=False))
+        return result
+    # -- the place (0.95-1.0): the plan computed again right before the write; nothing half-written on a cancel.
+    progress(PLACE_AT, PLACING_LINE)
+    if cancel_check():
+        progress(1.0, CANCELLED_PLACE_MESSAGE.format(link=link))
+        return {**result, "cancelled": True, "phase": "place"}
+    result["lines"] = course_video.figure_block(link, options.caption or (current.get("walkthrough_name") or name))
+    if not result["allowed"]:
+        progress(1.0, done_line(link, course=True, allowed=False, guide=None, written=False))
+        return result
+    try:
+        placed = place(current, caption=options.caption, welcome=options.welcome, cancel_check=cancel_check)
+    except (course_video.NotPublished, course_video.NotFromCourse, course_video.NoPlaceholder, workshops.NoCoursesFolder,
+            workshops.UnreadableCourse, course_export.ExportRefused, course_export.GuideChanged, LookupError) as exc:
+        raise RuntimeError(failed(PLACE_PHASE, str(exc))) from None
+    if placed is None:
+        progress(1.0, CANCELLED_PLACE_MESSAGE.format(link=link))
+        return {**result, "cancelled": True, "phase": "place"}
+    audit(WALKTHROUGH_PLACE_VIDEO, user=options.user, entity="walkthrough", entity_id=options.wid,
+          detail=course_video.audit_detail(placed, str(vimeo_now["id"] if vimeo_now else "")))
+    result.update({"placed": True, "guide": placed["guide"], "written": placed["written"], "lines": []})
+    progress(1.0, done_line(link, course=True, allowed=True, guide=placed["guide"], written=bool(placed["written"])))
+    return result
 
 
 # -- the records -------------------------------------------------------------------------------------------------------

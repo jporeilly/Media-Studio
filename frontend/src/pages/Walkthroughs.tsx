@@ -9,7 +9,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, Footprints, Play, Plus, Route as RouteIcon, Trash2 } from "lucide-react";
+import { Copy, Download, Footprints, ListVideo, Play, Plus, Route as RouteIcon, Trash2 } from "lucide-react";
 import { api, errorMessage } from "../api/client";
 import { useConfirm } from "../components/ConfirmDialog";
 import { Button, Card, EmptyState, ErrorBox, Field, Input, Modal, PageHeader, Spinner } from "../components/ui";
@@ -79,7 +79,11 @@ export default function WalkthroughsPage() {
   const canvasButton = (
     <Button icon={<RouteIcon size={14} />} onClick={() => navigate("/walkthroughs/workshop")} title="One canvas: pick a workshop, capture it, edit, make the video, publish the course" data-workshop-video="">Workshop video…</Button>
   );
-  const actions = <div className="os-row" style={{ gap: 8 }}>{canvasButton}{importButton}{newButton}</div>;
+  // Course videos (V6): every workshop of a course - import, narration, review, render, publish, place - beside it.
+  const courseButton = (
+    <Button icon={<ListVideo size={14} />} onClick={() => navigate("/courses/videos")} title="Every workshop of a course: import, write the narration, review, render, publish, place" data-course-videos="">Course videos…</Button>
+  );
+  const actions = <div className="os-row" style={{ gap: 8 }}>{canvasButton}{courseButton}{importButton}{newButton}</div>;
 
   return (
     <>

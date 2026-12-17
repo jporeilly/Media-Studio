@@ -43,6 +43,7 @@ from PIL import Image, ImageDraw
 
 from core.fonts import resolve_font, text_image
 from core.project_manager import ProjectManager
+from services import beats as beats_module
 from services import walkthroughs
 from utils.logger import get_logger
 
@@ -275,8 +276,10 @@ def compose_still(
 
 # -- the snapshot -----------------------------------------------------------------------------------------
 
-def make_snapshot(record: dict, *, name: str, notes: bool, zoom: bool) -> dict:
-    """The walkthrough's record as it is now, with the video's options, as the project's source file."""
+def make_snapshot(record: dict, *, name: str, notes: bool, zoom: bool, group: bool) -> dict:
+    """The walkthrough's record as it is now, with the video's options - the notes, the zoom and, since the
+    course videos, ``group`` (the steps grouped by picture into beats, ``services.beats``) - as the project's
+    source file."""
     return {
         "version": SNAPSHOT_VERSION,
         "walkthrough_id": record.get("id"),
@@ -284,6 +287,7 @@ def make_snapshot(record: dict, *, name: str, notes: bool, zoom: bool) -> dict:
         "name": name,
         "notes": bool(notes),
         "zoom": bool(zoom),
+        "group": bool(group),
         "made_at": datetime.now(timezone.utc).isoformat(),
         "record": copy.deepcopy(record),
     }
@@ -303,35 +307,61 @@ def load_snapshot(path: Path) -> dict:
 
 
 def plan_slides(snapshot: dict) -> list[dict]:
-    """One entry per step: its index, its id, its picture's name (None without one), its size, its
-    hotspot, its text, its ``narration`` (``step_narration`` with the snapshot's ``notes``), the
-    ``chapter`` the slide STARTS - the step's own; the walkthrough's name on the first slide when the
-    first step starts none, so the steps before the first chapter are one chapter named after the
-    walkthrough - and ``chapter_at``, the chapter it belongs to (for its card)."""
+    """One entry per SLIDE. With the snapshot's ``group`` on, a slide is a beat (``services.beats.beats_of``:
+    the picture-less steps gathered into the pictured step that follows, a chapter never straddled, a run
+    of six at most as a card); otherwise - and for a snapshot from before the key - one per step, exactly
+    as it always was. Each entry: ``index`` (the slide's), ``indexes`` and ``ids`` (the steps it holds),
+    ``kind`` (``picture`` / ``card``), ``number`` (the step the still shows: the anchor's, else the first),
+    the anchor's picture fields - ``image`` (None for a card), ``width``, ``height``, ``hotspot`` - its
+    ``text`` and ``instruction`` (the first step's for a card), ``id`` (the same step's), ``card`` (what a
+    card says: the numbered lines, ``services.beats.card_lines``), the ``narration`` (each step's
+    ``step_narration`` with the snapshot's ``notes``, joined by a blank line), the ``chapter`` the slide
+    STARTS - its FIRST step's own; the walkthrough's name on the first slide when that step starts none, so
+    the steps before the first chapter are one chapter named after the walkthrough - and ``chapter_at``,
+    the chapter it belongs to (for its card)."""
     record = snapshot["record"]
     name = (record.get("name") or snapshot.get("walkthrough_name") or "Walkthrough").strip() or "Walkthrough"
     notes = bool(snapshot.get("notes"))
+    steps = record.get("steps") or []
+    beats = beats_module.beats_of(steps) if snapshot.get("group") else beats_module.single_beats(steps)
     out: list[dict] = []
     current: Optional[str] = None
-    for index, step in enumerate(record.get("steps") or []):
-        own = (step.get("chapter") or "").strip()
-        starts = own or (name if index == 0 else None)
+    for index, beat in enumerate(beats):
+        shown = steps[beat.lead]
+        starts = beat.chapter or (name if index == 0 else None)
         if starts:
             current = starts
         out.append({
-            "index": index, "id": step.get("id"), "image": step.get("image") or None,
-            "width": int(step.get("width") or 0), "height": int(step.get("height") or 0),
-            "hotspot": step.get("hotspot") or None, "text": step.get("text") or "", "instruction": step.get("instruction") or "",
-            "narration": walkthroughs.step_narration(step, notes=notes), "chapter": starts, "chapter_at": current,
+            "index": index, "indexes": list(beat.indexes), "ids": [steps[i].get("id") for i in beat.indexes],
+            "kind": beat.kind, "number": beat.lead + 1, "id": shown.get("id"),
+            "image": (shown.get("image") or None) if beat.anchor is not None else None,
+            "width": int(shown.get("width") or 0) if beat.anchor is not None else 0,
+            "height": int(shown.get("height") or 0) if beat.anchor is not None else 0,
+            "hotspot": (shown.get("hotspot") or None) if beat.anchor is not None else None,
+            "text": shown.get("text") or "", "instruction": shown.get("instruction") or "",
+            "card": beats_module.card_lines(steps, beat.indexes),
+            "narration": beats_module.beat_narration(steps, beat, notes=notes), "chapter": starts, "chapter_at": current,
         })
     return out
 
 
+def compose_slide(pictures: Path, planned: dict, name: str, *, zoom: bool) -> tuple[Image.Image, Optional[dict]]:
+    """The still of one planned slide (``plan_slides``) and its focus: ``compose_still`` of the anchor's
+    picture (the ring, the focus) for a picture beat and for a lone step - a lone step without a picture is
+    today's card - and the list card (``text_card`` of the numbered lines, the chapter above, the name below)
+    for a card beat of several steps, or for a picture beat whose picture is not there to show."""
+    picture = Path(pictures) / planned["image"] if planned.get("image") else None
+    several = len(planned.get("indexes") or (planned["index"],)) > 1
+    if several and (picture is None or not picture.is_file()):
+        return text_card(planned.get("card") or "", planned.get("chapter_at") or "", name), None
+    return compose_still(picture, planned, name, zoom=zoom, number=planned.get("number") or planned["index"] + 1, chapter=planned.get("chapter_at") or "")
+
+
 def source_info(snapshot: dict) -> list:
     """What the slide editor shows as the "deck's own" text of each slide (``services.slides._deck_info``):
-    the snapshot's narration as the original notes a Reset goes back to, "Step N" as the title and the
-    step's text as the body."""
-    return [SimpleNamespace(index=p["index"], speaker_notes=p["narration"], title=f"Step {p['index'] + 1}", body_text=p["text"] or None)
+    the snapshot's narration as the original notes a Reset goes back to, "Step N" - "Steps 4–6" for a slide
+    that holds a run of steps - as the title and the shown step's text as the body."""
+    return [SimpleNamespace(index=p["index"], speaker_notes=p["narration"], title=beats_module.beat_title(p["indexes"]), body_text=p["text"] or None)
             for p in plan_slides(snapshot)]
 
 
@@ -359,8 +389,7 @@ def materialise(snapshot_path: Path, pm: ProjectManager) -> int:
         target = pm.images_dir / slides.image_name("walkthrough", p["index"])
         if not fresh and target.is_file() and slide.image_path and Path(slide.image_path).is_file():
             continue
-        picture = pictures / p["image"] if p["image"] else None
-        still, focus = compose_still(picture, p, name, zoom=zoom, number=p["index"] + 1, chapter=p["chapter_at"] or "")
+        still, focus = compose_slide(pictures, p, name, zoom=zoom)
         still.save(target, compress_level=1)
         slide.image_path = str(target)
         slide.focus = focus

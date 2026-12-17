@@ -2,7 +2,7 @@
 /**
  * The Dashboard's Walkthroughs tile (W1): present everywhere - in a browser and inside the desktop shell
  * alike, since it touches no screen - with its wording, and its Open goes to /walkthroughs with no state.
- * The grid stays balanced: five tiles in a browser, six in the shell, both as three a row.
+ * The grid stays three a row: seven tiles in a browser, eight in the shell (Course videos joined, V6).
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -41,6 +41,7 @@ async function mount() {
             createElement(Route, { path: "/", element: createElement(DashboardPage) }),
             createElement(Route, { path: "/walkthroughs", element: createElement(Probe) }),
             createElement(Route, { path: "/walkthroughs/workshop", element: createElement(Probe) }),
+            createElement(Route, { path: "/courses/videos", element: createElement(Probe) }),
             createElement(Route, { path: "/projects", element: createElement(Probe) }),
           ),
         ),
@@ -72,17 +73,17 @@ afterEach(async () => {
 });
 
 describe("the Dashboard's Walkthroughs tile", () => {
-  it("is there in a browser, with its wording, as the fifth tile of a three-a-row grid (Workshop video the sixth)", async () => {
+  it("is there in a browser, with its wording, as the fifth tile of a three-a-row grid (Workshop video the sixth, Course videos the seventh)", async () => {
     await mount();
-    expect(titles()).toHaveLength(6);
+    expect(titles()).toHaveLength(7);
     expect(walkthroughsTile().textContent).toContain("Turn stills into a click-through walkthrough");
     expect(host!.querySelector(".os-grid")!.className).toContain("os-grid-3");
   });
 
-  it("is there inside the desktop shell too, beside Capture, seven tiles three a row", async () => {
+  it("is there inside the desktop shell too, beside Capture, eight tiles three a row", async () => {
     inShell();
     await mount();
-    expect(titles()).toHaveLength(7);
+    expect(titles()).toHaveLength(8);
     expect(titles().some((t) => t.startsWith("Capture"))).toBe(true);
     expect(walkthroughsTile()).toBeDefined();
     expect(host!.querySelector(".os-grid")!.className).toContain("os-grid-3");
@@ -105,5 +106,18 @@ describe("the Dashboard's Workshop video tile (C1)", () => {
     expect(tile().textContent).toContain("Pick a workshop, capture it, edit, make the video, publish.");
     await act(async () => { (tile().querySelector("button") as HTMLButtonElement).click(); });
     expect(seen).toEqual({ pathname: "/walkthroughs/workshop", state: null });
+  });
+});
+
+describe("the Dashboard's Course videos tile (V6)", () => {
+  const tile = () => tiles().find((t) => (t.textContent || "").startsWith("Course videos"))!;
+
+  it("is there everywhere, right after Workshop video, with its wording, and opens the page", async () => {
+    await mount();
+    const names = titles();
+    expect(names.findIndex((n) => n.startsWith("Course videos"))).toBe(names.findIndex((n) => n.startsWith("Workshop video")) + 1);
+    expect(tile().textContent).toContain("Every workshop of a course: import, write the narration, review, render, publish, place.");
+    await act(async () => { (tile().querySelector("button") as HTMLButtonElement).click(); });
+    expect(seen).toEqual({ pathname: "/courses/videos", state: null });
   });
 });

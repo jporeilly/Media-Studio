@@ -51,7 +51,9 @@ the whole app suite looks and feels the same.
   Vimeo, and Place in the course writes the Vimeo link into the workshop's guide, where the
   Content Manager embeds it. Video to course does the three as one job from one button, and the
   Workshop video page is the whole path on one canvas - pick a workshop, capture, edit, make the
-  video, publish the course through the Content Editor's own publish.
+  video, publish the course through the Content Editor's own publish. Course videos does it for
+  every workshop of a course at once - import all, let the AI write the narration beat by beat,
+  review it, then render, publish and place in one queue.
 - **An AI assistant on the slides.** A local Ollama model writes and rewrites speaker
   notes, reviews them for grammar, tone, flow and transitions and fixes what it finds,
   adapts them to an audience, translates them, paces them, scores the deck for video and

@@ -124,6 +124,14 @@ WALKTHROUGH_PLACE_VIDEO = "walkthrough.place_video"
 # runs no git on the courses itself; the editor is the one publisher. The config and the diff are reads.
 COURSE_PUBLISH = "course.publish"
 
+# Course videos (V3-V5). The narration writer's one job over a walkthrough or a course's walkthroughs:
+# "<name>: 42 of 45 steps written (3 failed)" per walkthrough; a course run names each in turn. The PATCH of the
+# narration writes ``walkthrough.update`` as a save does. The beats are a read.
+WALKTHROUGH_NARRATE = "walkthrough.narrate"
+# The course page's one queue over its workshops: "<course>: 33 placed, 1 failed, 1 skipped (publish)" - the phases'
+# own rows per workshop (``walkthrough.make_video``, ``project.vimeo_publish``, ``walkthrough.place_video``) beside it.
+COURSE_VIDEOS_RUN = "course.videos_run"
+
 # The music library (``services.music``): studio-wide, so the row is what says
 # who put a file there or took it away. The detail carries the name and the
 # size, no more.
@@ -167,7 +175,7 @@ ACTIONS: tuple[str, ...] = (
     CAPTURE_REFUSED, CAPTURE_ANNOTATE, CAPTURE_REVERT,
     WALKTHROUGH_CREATE, WALKTHROUGH_UPDATE, WALKTHROUGH_ADD_STEP, WALKTHROUGH_REPLACE_PICTURE, WALKTHROUGH_DUPLICATE,
     WALKTHROUGH_DELETE, WALKTHROUGH_IMPORT, WALKTHROUGH_GUIDED_CAPTURE, WALKTHROUGH_EXPORT_COURSE, WALKTHROUGH_MAKE_VIDEO,
-    WALKTHROUGH_PLACE_VIDEO, COURSE_PUBLISH,
+    WALKTHROUGH_PLACE_VIDEO, COURSE_PUBLISH, WALKTHROUGH_NARRATE, COURSE_VIDEOS_RUN,
 )
 
 # What the action was done to (the ``entity`` column).

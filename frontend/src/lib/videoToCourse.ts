@@ -59,7 +59,7 @@ export interface VideoToCourseDefaults {
 export type VideoToCourseMode = "full" | "place";
 
 /** The POST body: the name, Make a video's two ticks, the privacy, the caption, the Welcome Tour and the mode. */
-export interface VideoToCourseBody { name: string; notes: boolean; zoom: boolean; privacy: string; caption: string; welcome: boolean; mode: VideoToCourseMode }
+export interface VideoToCourseBody { name: string; notes: boolean; zoom: boolean; group: boolean; privacy: string; caption: string; welcome: boolean; mode: VideoToCourseMode }
 
 /** `POST …/video-to-course`'s answer: the project (made or reused) and the one job. */
 export interface VideoToCourseStarted { project_id: string; job_id: string; created: boolean }
@@ -161,8 +161,8 @@ export function canStart(defaults: Pick<VideoToCourseDefaults, "token_set"> | nu
   return !!defaults?.token_set && name.trim().length > 0 && !busy;
 }
 
-export function videoToCourseBody(fields: { name: string; notes: boolean; zoom: boolean; privacy: string; caption: string; welcome: boolean }, mode: VideoToCourseMode): VideoToCourseBody {
-  return { name: fields.name.trim(), notes: fields.notes, zoom: fields.zoom, privacy: fields.privacy, caption: fields.caption.trim().slice(0, 200), welcome: fields.welcome, mode };
+export function videoToCourseBody(fields: { name: string; notes: boolean; zoom: boolean; group?: boolean; privacy: string; caption: string; welcome: boolean }, mode: VideoToCourseMode): VideoToCourseBody {
+  return { name: fields.name.trim(), notes: fields.notes, zoom: fields.zoom, group: fields.group ?? true, privacy: fields.privacy, caption: fields.caption.trim().slice(0, 200), welcome: fields.welcome, mode };
 }
 
 /** The project page the Done line's Open the video opens. */

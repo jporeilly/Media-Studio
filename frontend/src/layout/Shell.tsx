@@ -15,7 +15,7 @@ interface NavItem { to: string; label: string; icon: React.ReactNode; also?: str
 // The Dashboard's tiles have no entries of their own (W2c, C9: Walkthroughs left the sidebar, as Captures never had
 // one): the tile is the way in, and the pages it opens light the Dashboard.
 const NAV: NavItem[] = [
-  { to: "/", label: "Dashboard", icon: <LayoutDashboard size={18} />, also: ["/walkthroughs"] },
+  { to: "/", label: "Dashboard", icon: <LayoutDashboard size={18} />, also: ["/walkthroughs", "/courses"] },
   { to: "/projects", label: "Projects", icon: <FolderOpen size={18} /> },
   { to: "/docs", label: "Docs", icon: <FileText size={18} /> },
   { to: "/settings", label: "Settings", icon: <SettingsIcon size={18} /> },

@@ -15,7 +15,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Clapperboard, Upload } from "lucide-react";
 import { api, errorMessage } from "../../api/client";
 import { Button, ErrorBox, Field, Input, Select } from "../ui";
-import { type WalkthroughDocument, MAX_NAME_CHARS, NO_HOTSPOTS, NO_NOTES, hasHotspots, hasNotes } from "../../lib/walkthrough";
+import { type WalkthroughDocument, GROUP_HINT, GROUP_LABEL, MAX_NAME_CHARS, NO_HOTSPOTS, NO_NOTES, hasHotspots, hasNotes } from "../../lib/walkthrough";
 import {
   NO_COURSE_LINE, PLACE_AGAIN_LABEL, WELCOME_LABEL, type VideoToCourseDefaults, type VideoToCourseMode, type VideoToCourseStarted, againLine,
   buttonLabel, canPlaceAgain, canStart, captionDefault, exportLine, isAgain, tokenLine, videoToCourseBody, videoToCourseUrl, whereLine,
@@ -37,6 +37,7 @@ export function VideoToCourseForm({ wid, doc, defaults, busy = false, onStarted 
   const [name, setName] = useState(defaults.name.trim() || doc.name.trim());
   const [notes, setNotes] = useState(canNotes);
   const [zoom, setZoom] = useState(canZoom);
+  const [group, setGroup] = useState(true);
   const [privacy, setPrivacy] = useState(defaults.privacy);
   const [caption, setCaption] = useState(captionDefault(defaults.name || doc.name));
   const [welcome, setWelcome] = useState(false);
@@ -45,7 +46,7 @@ export function VideoToCourseForm({ wid, doc, defaults, busy = false, onStarted 
   const note = privacies.find((o) => o.value === privacy)?.note;
 
   const start = useMutation({
-    mutationFn: (mode: VideoToCourseMode) => api.post<VideoToCourseStarted>(videoToCourseUrl(wid), videoToCourseBody({ name, notes: canNotes && notes, zoom: canZoom && zoom, privacy, caption, welcome }, mode)),
+    mutationFn: (mode: VideoToCourseMode) => api.post<VideoToCourseStarted>(videoToCourseUrl(wid), videoToCourseBody({ name, notes: canNotes && notes, zoom: canZoom && zoom, group, privacy, caption, welcome }, mode)),
     onSuccess: (r, mode) => onStarted(r, mode),
   });
   const ready = canStart(defaults, name, busy || start.isPending);
@@ -69,6 +70,12 @@ export function VideoToCourseForm({ wid, doc, defaults, busy = false, onStarted 
           Zoom to the hotspot
         </label>
         {!canZoom && <span className="os-muted os-small">{NO_HOTSPOTS}</span>}
+      </div>
+      <div style={{ display: "grid", gap: 4 }}>
+        <label className="os-checkbox" title={GROUP_HINT}>
+          <input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} data-vtc-group="" />
+          {GROUP_LABEL}
+        </label>
       </div>
       <Field label="Vimeo privacy" hint={note}>
         <Select value={privacy} onChange={(e) => setPrivacy(e.target.value)} data-vtc-privacy="">

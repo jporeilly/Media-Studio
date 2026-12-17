@@ -233,9 +233,9 @@ def test_add_step_copies_the_captures_current_picture_through_the_oracle(rig, mo
     assert rec["revision"] == 3 and len(rec["steps"]) == 2
     a, b = rec["steps"]
     assert a["image"] == f"step-{a['id']}.png" and (a["width"], a["height"]) == (40, 30)
-    # F3, F4: a step from a still is a left click with the box.
+    # F3, F4: a step from a still is a left click with the box; V2: its written narration is empty until the writer runs.
     assert a == {"id": a["id"], "image": a["image"], "width": 40, "height": 30, "hotspot": None, "kind": "tooltip", "text": "",
-                 "instruction": "", "placement": "auto", "chapter": "", "note": "", "source": {"capture_id": plain, "annotated": False},
+                 "instruction": "", "placement": "auto", "chapter": "", "note": "", "narration": "", "source": {"capture_id": plain, "annotated": False},
                  "click": "left", "marker": "box"}
     assert b["source"] == {"capture_id": marked, "annotated": True} and (b["width"], b["height"]) == (60, 20)
     # The annotated still gives the ANNOTATED picture (blue), the plain one its still (red).
@@ -651,6 +651,11 @@ WALKTHROUGH_ROUTES: dict[tuple[str, str], dict | None] = {
     # the owner's check comes before the token's, so another editor's 403 needs no token.
     ("GET", "/api/walkthroughs/{wid}/video-to-course"): None,
     ("POST", "/api/walkthroughs/{wid}/video-to-course"): {"name": "x"},
+    # V3, V4: the beats, the writer's job and the author's narration (tests/test_narrate.py holds the rest); the
+    # owner's check comes before Ollama's, so another editor's 403 and a missing walkthrough's 404 need no Ollama.
+    ("GET", "/api/walkthroughs/{wid}/beats"): None,
+    ("POST", "/api/walkthroughs/{wid}/narrate"): {"scope": "missing"},
+    ("PATCH", "/api/walkthroughs/{wid}/narration"): {"steps": []},
 }
 
 

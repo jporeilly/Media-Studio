@@ -4,8 +4,8 @@
 """
 
 from api.routers import (
-    admin, ai, auth, capture, captures, courses, docs, edit, health, jobs, media, music, narration, projects, recordings,
-    settings, slides, updates, users, video_to_course, vimeo, walkthroughs,
+    admin, ai, auth, capture, captures, course_videos, courses, docs, edit, health, jobs, media, music, narrate, narration,
+    projects, recordings, settings, slides, updates, users, video_to_course, vimeo, walkthroughs,
 )
 
 API_ROUTERS = [
@@ -23,4 +23,6 @@ API_ROUTERS = [
     vimeo.router,
     # Video to course (R1-R4): the one job that renders a walkthrough's video, publishes it and places the link.
     video_to_course.router,
+    # Course videos (V3-V5): a walkthrough's beats and narration, and every workshop of a course in batch.
+    narrate.router, course_videos.router,
 ]

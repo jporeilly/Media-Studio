@@ -289,7 +289,7 @@ NO_STEPS_MESSAGE = "This walkthrough has no steps yet."
 
 
 def create_walkthrough_project(
-    wid: str, *, name: str, notes: bool, zoom: bool,
+    wid: str, *, name: str, notes: bool, zoom: bool, group: bool = False,
     owner_id: str | None = None, owner_name: str | None = None,
 ) -> dict:
     """Create a project of kind ``walkthrough`` from the walkthrough ``wid``
@@ -330,7 +330,7 @@ def create_walkthrough_project(
         if not rec.get("steps"):
             raise ValueError(NO_STEPS_MESSAGE)
         source = pdir / f"{safe_stem(title, 'walkthrough')}{SNAPSHOT_SUFFIX}"
-        source.write_text(json.dumps(make_snapshot(rec, name=title, notes=notes, zoom=zoom), indent=2), encoding="utf-8")
+        source.write_text(json.dumps(make_snapshot(rec, name=title, notes=notes, zoom=zoom, group=group), indent=2), encoding="utf-8")
         size += source.stat().st_size
         item = FileItem(source, projects_base=pdir)
         if not item.load_walkthrough() or item.project_manager is None or item.project_manager.state is None:
@@ -359,7 +359,7 @@ def create_walkthrough_project(
     return record
 
 
-def refresh_walkthrough_project(record: dict, *, name: str, notes: bool, zoom: bool) -> dict:
+def refresh_walkthrough_project(record: dict, *, name: str, notes: bool, zoom: bool, group: bool = False) -> dict:
     """Video to course's **run again** (R3): the walkthrough project ``record`` made again from its walkthrough AS
     IT IS SAVED NOW, in place - the project is reused, so the video stays under one project and its Vimeo panel shows
     the chain's result. Under the project's lock: the pictures copied again (the old ``steps`` folder removed first),
@@ -389,7 +389,7 @@ def refresh_walkthrough_project(record: dict, *, name: str, notes: bool, zoom: b
         if not rec.get("steps"):
             raise ValueError(NO_STEPS_MESSAGE)
         source = pdir / record["source_filename"]
-        source.write_text(json.dumps(make_snapshot(rec, name=title, notes=notes, zoom=zoom), indent=2), encoding="utf-8")
+        source.write_text(json.dumps(make_snapshot(rec, name=title, notes=notes, zoom=zoom, group=group), indent=2), encoding="utf-8")
         size += source.stat().st_size
         inner = record.get("engine_project_dir")
         if inner and (pdir / inner).is_dir():

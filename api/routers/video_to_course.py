@@ -23,14 +23,13 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from api.audit import PROJECT_VIMEO_PUBLISH, WALKTHROUGH_MAKE_VIDEO, WALKTHROUGH_PLACE_VIDEO, audit
+from api.audit import WALKTHROUGH_MAKE_VIDEO, audit
 from api.deps import current_user
 from api.routers.projects import prepare_generate
-from api.routers.vimeo import default_description
 from api.routers.walkthroughs import _owned
 from api.schemas import GenerateRequest, WalkthroughName
 from api.store import display_name_of
-from services import course_export, course_video, jobs, studio_settings, video_to_course, vimeo, walkthroughs, workshops
+from services import course_video, jobs, studio_settings, video_to_course, vimeo, walkthroughs
 from services import projects as store
 from utils.logger import get_logger
 
@@ -43,7 +42,7 @@ Mode = Literal["full", "place"]
 
 
 class VideoToCourseIn(BaseModel):
-    """What the one dialog sends: the video's name (the walkthrough's), Make a video's two ticks, the Vimeo privacy
+    """What the one dialog sends: the video's name (the walkthrough's), Make a video's three ticks, the Vimeo privacy
     (the studio's default when left out), the course caption ("" for the walkthrough's name), the Welcome Tour tick,
     and the ``mode`` - "full" renders, publishes and places (again); "place" only places the existing video again."""
 
@@ -52,6 +51,7 @@ class VideoToCourseIn(BaseModel):
     name: WalkthroughName
     notes: StrictBool = False
     zoom: StrictBool = True
+    group: StrictBool = True
     privacy: Privacy | None = None
     caption: str = Field("", max_length=200)
     welcome: StrictBool = False
@@ -65,7 +65,7 @@ def _source_of(rec: dict) -> dict | None:
 
 
 def _course_of(source: dict) -> dict:
-    return {"course": str(source["course"]), "slug": course_export.source_slugs(source)[0], "title": source.get("title") or str(source["course"])}
+    return video_to_course.course_of(source)
 
 
 def _project_of(wid: str) -> dict | None:
@@ -128,11 +128,11 @@ def video_to_course_start(wid: str, body: VideoToCourseIn, user: dict = Depends(
         try:
             if existing is not None:
                 jobs.require_idle(existing["id"])
-                record = store.refresh_walkthrough_project(existing, name=body.name, notes=body.notes, zoom=body.zoom)
+                record = store.refresh_walkthrough_project(existing, name=body.name, notes=body.notes, zoom=body.zoom, group=body.group)
                 created = False
             else:
                 record = store.create_walkthrough_project(
-                    wid, name=body.name, notes=body.notes, zoom=body.zoom, owner_id=user["id"], owner_name=display_name_of(user),
+                    wid, name=body.name, notes=body.notes, zoom=body.zoom, group=body.group, owner_id=user["id"], owner_name=display_name_of(user),
                 )
                 created = True
         except ValueError as exc:
@@ -154,78 +154,14 @@ def video_to_course_start(wid: str, body: VideoToCourseIn, user: dict = Depends(
     privacy = body.privacy or studio_settings.vimeo_privacy()
     mode = body.mode
 
+    options = video_to_course.RunOptions(
+        mode=mode, wid=wid, name=name, source=source, prepared=prepared, token=token, privacy=privacy,
+        caption=caption, welcome=welcome, user=user,
+    )
+
     def work(progress):
-        cancel_check = jobs.cancel_check_here()
-        if mode == "full":
-            # -- the render (0-0.55): the Generate card's own job, run here, its progress mapped in.
-            closing = {"line": ""}
-
-            def render_sub(fraction: float, message: str = "") -> None:
-                if fraction >= 1.0 and message:
-                    closing["line"] = message
-                progress(*video_to_course.render_progress(fraction, message))
-
-            try:
-                rendered = prepared.work(render_sub)
-            except Exception as exc:  # noqa: BLE001 - the render's own words, after the phase's name
-                raise RuntimeError(video_to_course.failed(video_to_course.RENDER_PHASE, str(exc))) from None
-            if isinstance(rendered, dict) and rendered.get("cancelled"):
-                progress(1.0, closing["line"] or video_to_course.RENDER_CANCELLED_FALLBACK)
-                return {"cancelled": True, "phase": "render", "project_id": pid}
-            # -- the upload (0.55-0.85) and Vimeo's processing (0.85-0.95).
-            current = store.get_project(pid) or record
-            if not current.get("output_video"):
-                raise RuntimeError(video_to_course.failed(video_to_course.RENDER_PHASE, vimeo.NO_VIDEO_MESSAGE))
-            path = store.PROJECTS_DIR / pid / current["output_video"]
-            try:
-                published = vimeo.publish(
-                    path, token=token, title=name, description=default_description(current), privacy=privacy,
-                    progress=lambda f, m="": progress(*video_to_course.publish_progress(f, m)), cancel_check=cancel_check,
-                )
-            except vimeo.VimeoError as exc:
-                raise RuntimeError(video_to_course.failed(video_to_course.UPLOAD_PHASE, str(exc))) from None
-            if published is None:
-                progress(1.0, vimeo.CANCELLED_MESSAGE)
-                return {"cancelled": True, "phase": "publish", "project_id": pid}
-            with store.project_lock(pid):
-                current = store.get_project(pid) or current
-                old = current.get("vimeo") or {}
-                previous = ([str(old["id"])] + [str(x) for x in (old.get("previous") or [])]) if old.get("id") else []
-                current["vimeo"] = {**published, "previous": previous}
-                store.save_project(current)
-            audit(PROJECT_VIMEO_PUBLISH, user=user, entity="project", entity_id=pid,
-                  detail=f"{current.get('name') or name} -> vimeo {published['id']} ({published['privacy']})")
-        else:
-            current = store.get_project(pid) or record
-        vimeo_now = video_to_course.vimeo_view(current)
-        link = vimeo_now["link"] if vimeo_now else ""
-        result = {"project_id": pid, "vimeo": current.get("vimeo"), "link": link, "course": _course_of(source) if source else None,
-                  "placed": False, "guide": None, "written": [], "lines": [], "allowed": studio_settings.courses_export_allowed()}
-        if source is None:
-            progress(1.0, video_to_course.done_line(link, course=False, allowed=True, guide=None, written=False))
-            return result
-        # -- the place (0.95-1.0): the plan computed again right before the write; nothing half-written on a cancel.
-        progress(video_to_course.PLACE_AT, video_to_course.PLACING_LINE)
-        if cancel_check():
-            progress(1.0, video_to_course.CANCELLED_PLACE_MESSAGE.format(link=link))
-            return {**result, "cancelled": True, "phase": "place"}
-        result["lines"] = course_video.figure_block(link, caption or (current.get("walkthrough_name") or name))
-        if not result["allowed"]:
-            progress(1.0, video_to_course.done_line(link, course=True, allowed=False, guide=None, written=False))
-            return result
-        try:
-            placed = video_to_course.place(current, caption=caption, welcome=welcome, cancel_check=cancel_check)
-        except (course_video.NotPublished, course_video.NotFromCourse, course_video.NoPlaceholder, workshops.NoCoursesFolder,
-                workshops.UnreadableCourse, course_export.ExportRefused, course_export.GuideChanged, LookupError) as exc:
-            raise RuntimeError(video_to_course.failed(video_to_course.PLACE_PHASE, str(exc))) from None
-        if placed is None:
-            progress(1.0, video_to_course.CANCELLED_PLACE_MESSAGE.format(link=link))
-            return {**result, "cancelled": True, "phase": "place"}
-        audit(WALKTHROUGH_PLACE_VIDEO, user=user, entity="walkthrough", entity_id=wid,
-              detail=course_video.audit_detail(placed, str(vimeo_now["id"] if vimeo_now else "")))
-        result.update({"placed": True, "guide": placed["guide"], "written": placed["written"], "lines": []})
-        progress(1.0, video_to_course.done_line(link, course=True, allowed=True, guide=placed["guide"], written=bool(placed["written"])))
-        return result
+        # The chain itself is the service's (``video_to_course.run``): the course queue runs the same work per workshop.
+        return video_to_course.run(record, options, progress, jobs.cancel_check_here())
 
     try:
         job_id = jobs.start(video_to_course.JOB_KIND, work, project_id=pid, user_id=user["id"])

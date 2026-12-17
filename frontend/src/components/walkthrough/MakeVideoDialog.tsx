@@ -16,8 +16,8 @@ import { Clapperboard } from "lucide-react";
 import { api, errorMessage } from "../../api/client";
 import { Button, ErrorBox, Field, Input, Modal } from "../ui";
 import {
-  type MadeProject, type MadeVideo, type MakeVideoBody, type WalkthroughDocument, MAX_NAME_CHARS, NO_HOTSPOTS, NO_NOTES, hasHotspots,
-  hasNotes, madeFrom, madeWhen, makeVideoUrl, projectUrl, stepsLine,
+  type MadeProject, type MadeVideo, type MakeVideoBody, type WalkthroughDocument, GROUP_HINT, GROUP_LABEL, MAX_NAME_CHARS, NO_HOTSPOTS, NO_NOTES,
+  hasHotspots, hasNotes, madeFrom, madeWhen, makeVideoUrl, projectUrl, stepsLine,
 } from "../../lib/walkthrough";
 
 interface Props {
@@ -41,13 +41,14 @@ function MakeVideoBody({ wid, doc, onClose }: Props) {
   const [name, setName] = useState(doc.name.trim());
   const [notes, setNotes] = useState(canNotes);
   const [zoom, setZoom] = useState(canZoom);
+  const [group, setGroup] = useState(true);
 
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api.get<{ projects: MadeProject[] }>("/api/projects") });
   const made = madeFrom(projects.data?.projects ?? [], wid);
 
   const make = useMutation({
     mutationFn: () => {
-      const body: MakeVideoBody = { name: name.trim(), notes: canNotes && notes, zoom: canZoom && zoom };
+      const body: MakeVideoBody = { name: name.trim(), notes: canNotes && notes, zoom: canZoom && zoom, group };
       return api.post<MadeVideo>(makeVideoUrl(wid), body);
     },
     onSuccess: (r) => {
@@ -94,6 +95,12 @@ function MakeVideoBody({ wid, doc, onClose }: Props) {
             Zoom to the hotspot
           </label>
           {!canZoom && <span className="os-muted os-small" data-video-no-hotspots="">{NO_HOTSPOTS}</span>}
+        </div>
+        <div style={{ display: "grid", gap: 4 }}>
+          <label className="os-checkbox" title={GROUP_HINT}>
+            <input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} data-video-group="" />
+            {GROUP_LABEL}
+          </label>
         </div>
         <p style={{ margin: 0 }} data-video-steps="">{stepsLine(doc)}</p>
         {made.length > 0 && (

@@ -98,7 +98,8 @@ describe("the one button and the run again (R3)", () => {
 describe("the body and the result", () => {
   it("trims the name and the caption and carries the mode", () => {
     expect(videoToCourseBody({ name: " Tour ", notes: true, zoom: false, privacy: "anybody", caption: " Watch: it ", welcome: true }, "full"))
-      .toEqual({ name: "Tour", notes: true, zoom: false, privacy: "anybody", caption: "Watch: it", welcome: true, mode: "full" });
+      .toEqual({ name: "Tour", notes: true, zoom: false, group: true, privacy: "anybody", caption: "Watch: it", welcome: true, mode: "full" });
+    expect(videoToCourseBody({ name: "T", notes: false, zoom: true, group: false, privacy: "unlisted", caption: "c", welcome: false }, "place").group).toBe(false);
     expect(videoToCourseBody({ name: "T", notes: false, zoom: true, privacy: "unlisted", caption: "c".repeat(250), welcome: false }, "place").caption).toHaveLength(200);
   });
 

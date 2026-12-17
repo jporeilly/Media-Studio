@@ -227,6 +227,22 @@ def active_for(project_id: str) -> dict | None:
         return max(active, key=lambda job: job.created_at).to_dict()
 
 
+def last_for(project_id: str) -> dict | None:
+    """The newest job of the project, whatever its status (the course page's "failed: …" line reads a last job
+    that errored), as a dict, or None. Jobs live in memory: a restart forgets them."""
+    with _lock:
+        mine = [job for job in _jobs.values() if job.project_id == project_id]
+        return max(mine, key=lambda job: job.created_at).to_dict() if mine else None
+
+
+def last_of_kind(kind: str) -> dict | None:
+    """The newest job of ``kind`` that belongs to no project, whatever its status (the course page reads the
+    last course run's rows for a workshop's "failed: …"), as a dict, or None."""
+    with _lock:
+        mine = [job for job in _jobs.values() if job.kind == kind and job.project_id is None]
+        return max(mine, key=lambda job: job.created_at).to_dict() if mine else None
+
+
 def require_idle(project_id: str) -> None:
     """Raise ``ProjectBusy`` while a job is attached to ``project_id``."""
     active = active_for(project_id)

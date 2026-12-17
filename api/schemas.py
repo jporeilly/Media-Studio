@@ -791,6 +791,10 @@ class StepIn(BaseModel):
     placement: WalkthroughPlacement = "auto"
     chapter: ChapterName = ""
     note: str = Field("", max_length=walkthrough_rules.MAX_NOTE_CHARS)
+    #: V2, the written narration: what the video says at the step when not blank. None when the body has no
+    #: ``narration`` key - the save then KEEPS the record's own (``keep_narration``), as the builder neither
+    #: shows nor sends it; a key that is there, "" included, is taken.
+    narration: str | None = Field(None, max_length=walkthrough_rules.MAX_NARRATION_CHARS)
     source: StepSourceIn | WorkshopCaptureSourceIn | WorkshopSourceIn | None = None
     #: W2c: where an imported step is in its guide; None for any other step (the save keeps the record's own).
     anchor: AnchorIn | None = None
@@ -798,11 +802,11 @@ class StepIn(BaseModel):
     click: WalkthroughClick = "left"
     marker: WalkthroughMarker = "box"
 
-    @field_validator("text", "instruction", "note")
+    @field_validator("text", "instruction", "note", "narration")
     @classmethod
-    def _plain_text(cls, value: str) -> str:
+    def _plain_text(cls, value: str | None) -> str | None:
         """Plain text with line breaks: CRLF normalised to LF, no other control character (a tab is allowed)."""
-        return plain_step_text(value)
+        return None if value is None else plain_step_text(value)
 
     @model_validator(mode="after")
     def _image_named_by_id(self):

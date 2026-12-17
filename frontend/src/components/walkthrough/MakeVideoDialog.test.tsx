@@ -141,10 +141,13 @@ describe("Make a video", () => {
     });
     await act(async () => { input("[data-video-notes]").click(); });
     expect(input("[data-video-notes]").checked).toBe(false);
+    // Group steps by picture (V1): the third tick, on by default, never greyed.
+    expect(input("[data-video-group]").checked).toBe(true);
+    expect(input("[data-video-group]").disabled).toBe(false);
     await act(async () => { (q("[data-video-make]") as HTMLButtonElement).click(); });
     await settle();
     expect(vi.mocked(api.post)).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(api.post).mock.calls[0]).toEqual([`/api/walkthroughs/${WID}/video`, { name: "My video", notes: false, zoom: true }]);
+    expect(vi.mocked(api.post).mock.calls[0]).toEqual([`/api/walkthroughs/${WID}/video`, { name: "My video", notes: false, zoom: true, group: true }]);
     expect(onClose).toHaveBeenCalled();
     expect(opened.at(-1)).toEqual({ path: "/projects/p9", state: { followJob: { id: "J1", kind: "generate" } } });
     expect(q("[data-opened]")!.getAttribute("data-opened")).toBe("/projects/p9");

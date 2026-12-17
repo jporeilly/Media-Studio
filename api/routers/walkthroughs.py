@@ -607,14 +607,16 @@ def export_player_zip(wid: str, user: dict = Depends(current_user)):
 
 class MakeVideoIn(BaseModel):
     """The video's options: the project's name (the walkthrough's name, editable), whether the steps'
-    notes - the guide's "Under the hood" hints - are narrated after their steps, and whether the picture
-    zooms to each step's hotspot."""
+    notes - the guide's "Under the hood" hints - are narrated after their steps, whether the picture
+    zooms to each step's hotspot, and whether the steps are grouped by picture into beats (course videos,
+    V1: the picture-less steps read over the picture that follows them; a run of them a numbered card)."""
 
     model_config = ConfigDict(extra="forbid")
 
     name: WalkthroughName
     notes: StrictBool = False
     zoom: StrictBool = True
+    group: StrictBool = True
 
 
 @router.post("/{wid}/video", status_code=201)
@@ -631,7 +633,7 @@ def make_video(wid: str, body: MakeVideoIn, user: dict = Depends(current_user)):
     _owned(wid, user)
     try:
         record = store.create_walkthrough_project(
-            wid, name=body.name, notes=body.notes, zoom=body.zoom, owner_id=user["id"], owner_name=display_name_of(user),
+            wid, name=body.name, notes=body.notes, zoom=body.zoom, group=body.group, owner_id=user["id"], owner_name=display_name_of(user),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None

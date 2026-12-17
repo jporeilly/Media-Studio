@@ -108,6 +108,9 @@ MIN_HOTSPOT_SIDE = 8
 MAX_INSTRUCTION_CHARS = 2000
 #: Characters of a step's note (W2): the guide's "Under the hood" hint kept for the narrated video to come.
 MAX_NOTE_CHARS = 4000
+#: Characters of a step's written narration (course videos, V2): what the video SAYS at the step when it is not
+#: blank - the AI writer's line, or the author's own - in place of the instruction; the note is NOT appended to it.
+MAX_NARRATION_CHARS = 1000
 #: Characters of a step's informational source fields (W2): a guide image's or a launcher's path, and an image's alt text.
 MAX_SOURCE_PATH_CHARS = 400
 MAX_ALT_CHARS = 2000
@@ -195,13 +198,16 @@ def get_walkthrough(wid: str) -> dict | None:
     except Exception:
         return None
     # A record from before the instruction or the note existed reads as "" for every step; one from before the
-    # click kind and the marker (F3, F4) reads "left" and "box" - every existing walkthrough looks as it did.
+    # click kind and the marker (F3, F4) reads "left" and "box" - every existing walkthrough looks as it did;
+    # one from before the written narration (V2) reads "" for it, and null for when it was reviewed.
     for step in rec.get("steps") or []:
         if isinstance(step, dict):
             step.setdefault("instruction", "")
             step.setdefault("note", "")
+            step.setdefault("narration", "")
             step.setdefault("click", CLICKS[0])
             step.setdefault("marker", MARKERS[0])
+    rec.setdefault("reviewed_at", None)
     return rec
 
 
@@ -345,7 +351,7 @@ def create(name: str, owner_id: str | None, owner_name: str | None) -> dict:
     record = {
         "id": wid, "name": (name or "").strip()[:MAX_NAME_CHARS] or "Walkthrough",
         "owner_id": owner_id, "owner_name": owner_name,
-        "created_at": now, "updated_at": now, "revision": 1, "version": DOCUMENT_VERSION, "steps": [],
+        "created_at": now, "updated_at": now, "revision": 1, "version": DOCUMENT_VERSION, "steps": [], "reviewed_at": None,
     }
     _write_record(wid, record)
     return record
@@ -412,7 +418,7 @@ def _new_step(
     return {
         "id": sid, "image": image, "width": width, "height": height, "hotspot": hotspot,
         "kind": "tooltip", "text": text, "instruction": instruction, "placement": "auto", "chapter": chapter, "note": "",
-        "source": {"capture_id": cid, "annotated": annotated}, "click": click, "marker": marker,
+        "narration": "", "source": {"capture_id": cid, "annotated": annotated}, "click": click, "marker": marker,
     }
 
 
@@ -620,6 +626,41 @@ def keep_anchor(step: dict, rec: dict) -> dict:
     return step
 
 
+def keep_narration(step: dict, rec: dict) -> dict:
+    """A saved step with its written narration (V2, the ``keep_anchor`` pattern): the one the body carries
+    when it has a ``narration`` key (the schema reads a body without one as None), else the one the record
+    holds for the step's id - the builder neither shows nor sends it this round and loses nothing - else ""."""
+    if step.get("narration") is None:
+        held = next((s.get("narration") for s in rec.get("steps") or [] if s.get("id") == step.get("id")), None)
+        step["narration"] = held or ""
+    return step
+
+
+def set_narrations(wid: str, narrations: dict[str, str], *, reviewed: bool | None = None) -> dict:
+    """The ONE routine that writes a step's narration (V3's writer, V4's PATCH): each ``{sid: text}`` onto
+    the step with that id - the text through the save's rules (control characters stripped, cut at
+    ``MAX_NARRATION_CHARS``) - ``instruction`` and ``text`` untouched, the revision +1, under the
+    walkthrough's lock. With ``reviewed`` given, the record's ``reviewed_at`` is set to now (True) or
+    cleared (False). ``LookupError`` for no such walkthrough, ``KeyError`` naming an unknown step id (nothing
+    written). Returns the record as written."""
+    with _lock(wid):
+        rec = get_walkthrough(wid)
+        if rec is None:
+            raise LookupError("No such walkthrough.")
+        by_id = {s.get("id"): s for s in rec.get("steps") or []}
+        for sid in narrations:
+            if sid not in by_id:
+                raise KeyError(sid)
+        for sid, text in narrations.items():
+            by_id[sid]["narration"] = strip_control_characters(text or "")[:MAX_NARRATION_CHARS]
+        if reviewed is not None:
+            rec["reviewed_at"] = _now() if reviewed else None
+        rec["revision"] = int(rec.get("revision") or 1) + 1
+        rec["updated_at"] = _now()
+        _write_record(wid, rec)
+        return rec
+
+
 def save(wid: str, document: dict, revision: int) -> dict:
     """Replace the whole walkthrough with ``document`` (already validated by
     ``api.schemas.WalkthroughIn`` against the pictures the folder holds):
@@ -633,7 +674,7 @@ def save(wid: str, document: dict, revision: int) -> dict:
         current = int(rec.get("revision") or 1)
         if int(revision) != current:
             raise StaleRevision(STALE_MESSAGE)
-        steps = [keep_anchor(dict(s), rec) for s in document.get("steps") or []]
+        steps = [keep_narration(keep_anchor(dict(s), rec), rec) for s in document.get("steps") or []]
         rec = {
             **rec,
             "name": (document.get("name") or "").strip()[:MAX_NAME_CHARS] or rec.get("name") or "Walkthrough",
@@ -690,7 +731,7 @@ def duplicate(wid: str, owner_id: str | None, owner_name: str | None) -> dict | 
         name = f"{base}{suffix}"
         record = {
             "id": new, "name": name, "owner_id": owner_id, "owner_name": owner_name,
-            "created_at": now, "updated_at": now, "revision": 1, "version": DOCUMENT_VERSION, "steps": steps,
+            "created_at": now, "updated_at": now, "revision": 1, "version": DOCUMENT_VERSION, "steps": steps, "reviewed_at": None,
         }
         if rec.get("source"):
             # A copy of its own (W2e: ``source.workshops`` is a list), as the file will hold it.
@@ -754,7 +795,7 @@ def create_from_workshop(name: str, owner_id: str | None, owner_name: str | None
                 "id": sid, "image": image, "width": width, "height": height, "hotspot": None,
                 "kind": "tooltip", "text": parsed.get("text") or "", "instruction": parsed.get("instruction") or "",
                 "placement": "auto", "chapter": parsed.get("chapter") or "", "note": parsed.get("note") or "",
-                "source": step_source, "click": CLICKS[0], "marker": MARKERS[0],
+                "narration": "", "source": step_source, "click": CLICKS[0], "marker": MARKERS[0],
             }
             if parsed.get("anchor"):
                 # W2c: where in the guide the step is - kept through every replaced picture and save (C1).
@@ -764,7 +805,7 @@ def create_from_workshop(name: str, owner_id: str | None, owner_name: str | None
             "id": wid, "name": (name or "").strip()[:MAX_NAME_CHARS] or "Walkthrough",
             "owner_id": owner_id, "owner_name": owner_name,
             "created_at": now, "updated_at": now, "revision": 1, "version": DOCUMENT_VERSION,
-            "source": dict(source), "steps": out,
+            "source": dict(source), "steps": out, "reviewed_at": None,
         }
         # The belt: what the builder's save would refuse, the import refuses first - against the pictures just copied.
         try:
@@ -841,10 +882,15 @@ def spoken_text(markdown: str | None) -> str:
 
 
 def step_narration(step: dict, *, notes: bool) -> str:
-    """What the video SAYS at a step: :func:`narration_of` (the instruction, else the text) through
-    :func:`spoken_text`, and with ``notes`` the step's note (the guide's "Under the hood" hint) as a second
-    paragraph after a blank line - the TTS pauses at the paragraph; no bracket tag is ever written (the engines
-    strip those to "..."). "" for a step with nothing to say: a silent slide."""
+    """What the video SAYS at a step: the step's written ``narration`` (V2) through :func:`spoken_text` when
+    it is not blank - the note NOT appended, the writer already folded it in - else :func:`narration_of` (the
+    instruction, else the text) through :func:`spoken_text`, and with ``notes`` the step's note (the guide's
+    "Under the hood" hint) as a second paragraph after a blank line - the TTS pauses at the paragraph; no
+    bracket tag is ever written (the engines strip those to "..."). "" for a step with nothing to say: a
+    silent slide."""
+    written = spoken_text(step.get("narration") or "")
+    if written:
+        return written
     spoken = spoken_text(narration_of(step))
     if notes:
         note = spoken_text(step.get("note") or "")

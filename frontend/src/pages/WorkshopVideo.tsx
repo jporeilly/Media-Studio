@@ -27,7 +27,7 @@
  * Pure web apart from Capture; the rules are `lib/workshopVideo.ts` and `lib/videoToCourse.ts`.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Camera, Disc, Download, ImageOff, Undo2, Upload } from "lucide-react";
 import { api, errorMessage } from "../api/client";
@@ -61,7 +61,9 @@ export default function WorkshopVideoPage() {
   const canCapture = useCaptureAvailable();
   const [stage, setStage] = useState<Stage>("workshop");
   const [furthest, setFurthest] = useState<Stage>("workshop");
-  const [courseId, setCourseId] = useState("");
+  // The Course videos page's row link (V6) arrives with the course to show first.
+  const location = useLocation();
+  const [courseId, setCourseId] = useState((location.state as { course?: string } | null)?.course ?? "");
   const [slug, setSlug] = useState<string | null>(null);
   const [wid, setWid] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -247,6 +249,11 @@ export default function WorkshopVideoPage() {
               )}
               {status.isLoading && <Spinner label="Reading the records…" />}
               {status.isError && <ErrorBox message={errorMessage(status.error)} />}
+              {course && (
+                <p className="os-small" style={{ margin: 0 }}>
+                  <Link to="/courses/videos" state={{ course: courseId }} data-canvas-course-videos="">All workshops of this course →</Link>
+                </p>
+              )}
               {course && (
                 <div style={{ display: "grid", gap: 10 }} data-canvas-workshops="">
                   {course.sections.map((section) => (

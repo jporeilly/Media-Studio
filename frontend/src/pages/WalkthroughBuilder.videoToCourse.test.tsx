@@ -128,6 +128,7 @@ describe("Video to course… (R1)", () => {
     expect(input("[data-vtc-name]").value).toBe("Your First Win");
     expect(input("[data-vtc-notes]").checked).toBe(true);
     expect(input("[data-vtc-zoom]").checked).toBe(true);
+    expect(input("[data-vtc-group]").checked).toBe(true);
     expect((q("[data-vtc-privacy]") as HTMLSelectElement).value).toBe("unlisted");
     expect(input("[data-vtc-caption]").value).toBe("Watch: Your First Win");
     expect(input("[data-vtc-welcome]").checked).toBe(false);
@@ -197,7 +198,7 @@ describe("the one button and the builder's line (R2, R4)", () => {
     await settle();
     const sent = vi.mocked(api.post).mock.calls.find((c) => (c[0] as string).endsWith("/video-to-course"))!;
     expect(sent[0]).toBe(`/api/walkthroughs/${WID}/video-to-course`);
-    expect(sent[1]).toEqual({ name: "Your First Win", notes: true, zoom: true, privacy: "unlisted", caption: "Watch: the first win", welcome: true, mode: "full" });
+    expect(sent[1]).toEqual({ name: "Your First Win", notes: true, zoom: true, group: true, privacy: "unlisted", caption: "Watch: the first win", welcome: true, mode: "full" });
     expect(q("[data-vtc-form]")).toBeNull();
     // The line under the toolbar: the job's message and Cancel for its starter.
     expect(q('[data-vtc-line="running"]')).not.toBeNull();

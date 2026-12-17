@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { Camera, Clapperboard, FolderOpen, Footprints, Languages, Route as RouteIcon, Upload, type LucideIcon } from "lucide-react";
+import { Camera, Clapperboard, FolderOpen, Footprints, Languages, ListVideo, Route as RouteIcon, Upload, type LucideIcon } from "lucide-react";
 import { api } from "../api/client";
 import { Button, Card, EmptyState, ErrorBox, PageHeader } from "../components/ui";
+import { COURSE_VIDEOS_TILE } from "../lib/courseVideos";
 import { useCaptureAvailable } from "../lib/useCaptureAvailable";
 import { WORKSHOP_VIDEO_TILE } from "../lib/workshopVideo";
 
@@ -35,6 +36,8 @@ const FEATURES: Feature[] = [
   { icon: Languages, title: "Translate", description: "Re-voice a transcribed video in another language, or translate a deck's notes with the AI assistant.", to: "/projects" },
   { icon: Footprints, title: "Walkthroughs", description: "Turn stills into a click-through walkthrough: a hotspot, a tooltip or a card, and chapters on each step, with a player.", to: "/walkthroughs" },
   { icon: RouteIcon, title: WORKSHOP_VIDEO_TILE.title, description: WORKSHOP_VIDEO_TILE.description, to: "/walkthroughs/workshop" },
+  // Course videos (V6): every workshop of a course in batch, beside Workshop video; pure web too.
+  { icon: ListVideo, title: COURSE_VIDEOS_TILE.title, description: COURSE_VIDEOS_TILE.description, to: "/courses/videos" },
   {
     icon: Camera, title: "Capture", description: "Record your screen with sound, or grab a still; a recording becomes a video project.",
     to: "/projects", state: { openCapture: true }, desktopOnly: true,
@@ -57,7 +60,7 @@ export default function DashboardPage() {
       {/* Quiet when healthy: the backend's version lives in the sidebar and Settings.
           Only an unreachable API is worth a word here. */}
       {health.isError && <ErrorBox message="The API isn't responding — the backend may still be starting, or has stopped." />}
-      {/* Six tiles as three and three; with Capture's seventh in the desktop app, three, three and one (the
+      {/* Seven tiles as three, three and one; with Capture's eighth in the desktop app, three, three and two (the
           theme's own grids, so the narrow breakpoints still apply). */}
       <div className={`os-grid ${features.length > 4 ? "os-grid-3" : "os-grid-4"}`}>
         {features.map((f) => {
