@@ -112,7 +112,7 @@ export function ImportWorkshopDialog({ open, onClose }: { open: boolean; onClose
         </>
       }
     >
-      <p style={{ marginTop: 0 }}>Course workshops become one walkthrough: tick the workshops it is based on - one, a section, or the whole course - and leave out the chapters you do not want. Each workshop's sections become the chapters, its numbered steps the steps, each with its instruction and the guide's screenshot when it has one. Steps without a picture are captured in the desktop app afterwards.</p>
+      <p style={{ marginTop: 0 }}>Course workshops become one walkthrough: tick the workshops it is based on - one, a section, or the whole course - and leave out the chapters you do not want. Each workshop's sections become the chapters, its numbered steps the steps, each with its instruction and the guide's screenshot when it has one. Steps without a picture are captured in the desktop app afterwards. A guide that opens on its diagram or a What you'll do list also gets an Overview chapter before its steps and a Closing after them - the diagram and the figure after the last step, said with the intro; untick either to leave it out.</p>
       {courses.isLoading && <Spinner label="Loading the courses…" />}
       {courses.isError && <ErrorBox message={errorMessage(courses.error)} />}
       {courses.data && !courses.data.configured && (

@@ -40,7 +40,7 @@ import pytest
 from api import store as auth_store
 from services import course_export, walkthroughs, workshops
 from test_workshops import (  # noqa: F401 - the fixtures are used by name
-    GUIDES, LAB, _course, _link_directory, _png, _still, _workshop, lab, rig,
+    FRAMED, FRAMED_IMAGES, GUIDES, LAB, _course, _link_directory, _png, _still, _workshop, lab, rig,
 )
 from utils.config import config
 
@@ -76,12 +76,14 @@ def _crlf(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\n", "\r\n")
 
 
-def _setup(rig, monkeypatch, guide: str = GUIDE, *, crlf: bool = True, picture=(2, 4, 5), hotspots=(2, 4), who="admin") -> dict:
+def _setup(rig, monkeypatch, guide: str = GUIDE, *, crlf: bool = True, picture=(2, 4, 5), hotspots=(2, 4), who="admin",
+           images: dict[str, bytes] | None = None) -> dict:
     """The demo course with ``guide`` (CRLF by default, as the content manager's guides are), imported by ``who``;
-    the steps numbered in ``picture`` given a still of 400 x 300 (a hotspot for those in ``hotspots``)."""
+    the steps numbered in ``picture`` given a still of 400 x 300 (a hotspot for those in ``hotspots``); ``images``
+    more pictures in the course's ``_assets/images`` before the import."""
     folder = _course(rig["courses"], "demo")
     raw = (_crlf(guide) if crlf else guide).encode("utf-8")
-    _workshop(folder, "01-first", "", images={"authored.png": _png((40, 30), (0, 128, 0))})
+    _workshop(folder, "01-first", "", images={"authored.png": _png((40, 30), (0, 128, 0)), **(images or {})})
     (folder / "01-first" / "guide.md").write_bytes(raw)
     c = rig[who]
     r = c.post("/api/walkthroughs/import", json={"course": "demo", "slug": "01-first"})
@@ -1022,8 +1024,9 @@ def test_the_real_first_win_exports_and_still_parses_the_same(lab, rig, monkeypa
     guide = rig["courses"] / LAB / "01-first-win" / "guide.md"
     original = guide.read_bytes()
     plan = _plan(c, rec["id"])
-    steps, _chapters, pictures, _launchers, _notes = GUIDES["01-first-win"]
-    assert len(plan["placed"]) == steps - pictures and plan["not_placed"] == [] and len(plan["skipped"]) == pictures
+    steps, _chapters, pictures, _launchers, _notes, _overview, _closing = GUIDES["01-first-win"]
+    # Skipped: the guide's own pictures and, W2f, the Overview and the Closing (both pictured by the guide here).
+    assert len(plan["placed"]) == steps - pictures and plan["not_placed"] == [] and len(plan["skipped"]) == pictures + 2
     config._config["courses_export"] = True
     assert _write(c, rec["id"], plan["guide_sha256"]).status_code == 200
     text = guide.read_bytes().decode("utf-8")
@@ -1039,6 +1042,51 @@ def test_the_real_first_win_exports_and_still_parses_the_same(lab, rig, monkeypa
         marker = next((i for i in range(st.start_line, st.end_line) if lines[i].startswith("<!-- media-studio:")), None)
         assert (marker is not None) == ("_assets/images/wt-" in (st.image or "")), st.text
     assert _plan(c, rec["id"])["changed"] is False
+
+
+def test_the_frames_overview_and_closing_are_never_written_into_the_guide(rig, monkeypatch):
+    """W2f: the video's Overview and Closing have no item in the guide; captured or not, the export leaves them out
+    and says so, and places the guide's own steps as before."""
+    s = _setup(rig, monkeypatch, guide=FRAMED, picture=(), hotspots=(), images=FRAMED_IMAGES)
+    c, rec = s["c"], s["rec"]
+    assert [st["chapter"] for st in rec["steps"]] == ["Overview", "1. Open the pipeline", "", "Closing"]
+    plan = _plan(c, rec["id"])
+    assert [(k["number"], k["reason"]) for k in plan["skipped"]] == [
+        (1, course_export.FRAME_REASON), (2, course_export.GUIDE_PICTURE_REASON), (3, course_export.NO_PICTURE_REASON), (4, course_export.FRAME_REASON)]
+    assert plan["placed"] == [] and plan["not_placed"] == []
+    # The Closing captured (the final screenshot) and the second step pictured: the step is placed, the Closing still left out.
+    for number in (3, 4):
+        sid = rec["steps"][number - 1]["id"]
+        cid = _still(rig, monkeypatch, 400, 300)
+        r = c.post(f"/api/walkthroughs/{rec['id']}/steps/{sid}/picture", json={"capture_id": cid, "hotspot": HOTSPOT if number == 3 else None})
+        assert r.status_code == 200, r.text
+        rec = r.json()
+    assert rec["steps"][3]["source"]["role"] == "closing" and rec["steps"][3]["source"]["image"] is None
+    plan = _plan(c, rec["id"])
+    assert [p["number"] for p in plan["placed"]] == [3]
+    assert [(k["number"], k["reason"]) for k in plan["skipped"]] == [
+        (1, course_export.FRAME_REASON), (2, course_export.GUIDE_PICTURE_REASON), (4, course_export.FRAME_REASON)]
+    assert plan["not_placed"] == []
+    config._config["courses_export"] = True
+    assert _write(c, rec["id"], plan["guide_sha256"]).status_code == 200
+    text = s["guide"].read_bytes().decode("utf-8")
+    assert text.count("<!-- media-studio: walkthrough") == 1 and "<figcaption>1. Open the pipeline</figcaption>" in text
+    assert _without_blocks(text) == _crlf(FRAMED), "the guide is as it was, one figure added"
+
+
+def test_a_step_before_the_first_heading_is_captioned_by_the_walkthrough_not_by_the_overview(rig, monkeypatch):
+    """W2f: the Overview's chapter is the video's, not the guide's - a figure placed after an item before the guide's
+    first heading is captioned by the walkthrough's name, as before the frame."""
+    guide = "# Demo\n\n![Map](../_assets/images/map.png)\n\n1. Do a.\n\n## S\n\n1. Do b.\n"
+    s = _setup(rig, monkeypatch, guide=guide, picture=(2,), hotspots=(2,), images={"map.png": _png()})
+    c, rec = s["c"], s["rec"]
+    assert [st["chapter"] for st in rec["steps"]] == ["Overview", "", "S", "Closing"]
+    plan = _plan(c, rec["id"])
+    assert [p["number"] for p in plan["placed"]] == [2] and [k["number"] for k in plan["skipped"]] == [1, 3, 4]
+    config._config["courses_export"] = True
+    assert _write(c, rec["id"], plan["guide_sha256"]).status_code == 200
+    text = s["guide"].read_bytes().decode("utf-8")
+    assert f"<figcaption>{rec['name']}</figcaption>" in text and "<figcaption>Overview</figcaption>" not in text
 
 
 # -- W2e (E4): several workshops - a plan per guide, one write under one journal, one zip ---------------------------
@@ -1352,8 +1400,8 @@ def test_the_real_lab_two_workshops_export_each_into_its_own_guide(lab, rig, mon
     assert r.status_code == 200, r.text
     rec = r.json()
     assert rec["name"] == "See It Work" and [w["slug"] for w in rec["source"]["workshops"]] == slugs
-    assert len(rec["steps"]) == GUIDES[slugs[0]][0] + GUIDES[slugs[1]][0]
-    assert rec["steps"][0]["chapter"] == "Your First Win · 1. Open the pipeline"
+    assert len(rec["steps"]) == GUIDES[slugs[0]][0] + GUIDES[slugs[1]][0] + 4, "each workshop's steps between its Overview and its Closing (W2f)"
+    assert [st["chapter"] for st in rec["steps"][:2]] == ["Your First Win · Overview", "Your First Win · 1. Open the pipeline"]
     for step in rec["steps"]:
         if not step["image"]:
             cid = _still(rig, monkeypatch, 1600, 900)
@@ -1363,7 +1411,7 @@ def test_the_real_lab_two_workshops_export_each_into_its_own_guide(lab, rig, mon
     plan = _plan(c, rec["id"])
     captured = [GUIDES[slug][0] - GUIDES[slug][2] for slug in slugs]
     assert [g["figures"] for g in plan["guides"]] == captured and plan["not_placed"] == []
-    assert len(plan["skipped"]) == GUIDES[slugs[0]][2] + GUIDES[slugs[1]][2]
+    assert len(plan["skipped"]) == GUIDES[slugs[0]][2] + GUIDES[slugs[1]][2] + 4, "the guides' own pictures and both frames (W2f)"
     config._config["courses_export"] = True
     assert _write_guides(c, rec["id"], plan).status_code == 200
     for slug, path in paths.items():

@@ -17,7 +17,7 @@ import test_vimeo as vimeo_tests  # the module the fake reads its ids from (patc
 from api import store as auth_store
 from services import course_video, jobs, processing, video_to_course, vimeo
 from services import projects as store
-from test_generate import _FakeVideoProcessor, _wait_job
+from test_generate import _FakeVideoProcessor, _wait_job as _wait_generate_job
 from test_vimeo import FIGURE_GUIDE, HASH, MANIFEST, PLACEHOLDER_GUIDE, TOKEN, VIDEO_ID, FakeVimeo, _crlf, fake  # noqa: F401 - the fake fixture
 from test_walkthroughs import _add, _hotspot, _new, _still
 from test_workshops import _course, _png, _workshop, rig  # noqa: F401 - the rig fixture
@@ -63,6 +63,12 @@ def _ready(monkeypatch, *, token=True, allowed=True):
     if token:
         config._config["vimeo_token"] = TOKEN
     config._config["courses_export"] = allowed
+
+
+def _wait_job(client, job_id, timeout=15.0):
+    """The generate tests' wait with three times their 5 s: the one job renders, publishes and places, and its
+    publish phase alone took ~5 s on a busy machine (2026-12-17), which made the budget a flake, not a check."""
+    return _wait_generate_job(client, job_id, timeout)
 
 
 def _start(c, wid: str, **body):

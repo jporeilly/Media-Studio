@@ -490,6 +490,12 @@ def is_workshop_source(source) -> bool:
     return isinstance(source, dict) and bool(source.get("course")) and bool(source.get("slug"))
 
 
+def source_role(source) -> str | None:
+    """W2f: "overview" or "closing" for a step of a workshop import that frames the video - made from the guide's
+    opening, or from the figure after its last step, not from an item of it - None for any other step."""
+    return str(source["role"]) if is_workshop_source(source) and source.get("role") else None
+
+
 def has_guide_picture(step: dict) -> bool:
     """Whether the step's picture is the guide's own (W2c): imported with the step, never replaced since -
     its workshop ``source`` still names the guide's ``image``. Export to course never writes such a step."""
@@ -500,13 +506,14 @@ def has_guide_picture(step: dict) -> bool:
 def captured_source(old, capture_id: str, annotated: bool) -> dict:
     """The ``source`` of a step whose picture a capture has just replaced (W2c, C1): a workshop step KEEPS where
     it came from - its course, slug, alt text and launcher - with ``image`` null (the picture is no longer the
-    guide's) and the capture's ``capture_id`` and ``annotated`` merged in; any other step's is the capture's own
-    ``{capture_id, annotated}``, as before W2c."""
+    guide's) and the capture's ``capture_id`` and ``annotated`` merged in - a frame step (W2f) keeps its ``role``
+    too, so the export still leaves it out; any other step's is the capture's own ``{capture_id, annotated}``, as
+    before W2c."""
     capture = {"capture_id": capture_id, "annotated": bool(annotated)}
     if not is_workshop_source(old):
         return capture
     return {"course": old["course"], "slug": old["slug"], "image": None, "alt": old.get("alt") or "",
-            "launcher": old.get("launcher"), **capture}
+            "launcher": old.get("launcher"), **({"role": old["role"]} if source_role(old) else {}), **capture}
 
 #: W2b, the frame of a guided capture's run (Window kind: the widest width x the tallest height of its
 #: stills so far). A smaller still is drawn centred on a TRANSPARENT canvas of the frame's size (alpha 0
@@ -755,7 +762,8 @@ def create_from_workshop(name: str, owner_id: str | None, owner_name: str | None
     or, since W2e, from several of one course, their steps already joined:
     ``source`` is ``{course, slug, title, version, workshops}`` and each of
     ``steps`` carries ``chapter``, ``instruction``, ``text``, ``note``, ``source``
-    (``{course, slug, image, alt, launcher}`` - its OWN workshop's) and ``picture`` -
+    (``{course, slug, image, alt, launcher}`` - its OWN workshop's; ``role`` too for
+    the frame's Overview and Closing, W2f, which then click nothing) and ``picture`` -
     the guide image as a ``Path`` already proven under the courses folder, or None.
     Every picture goes through the ONE copy routine (:func:`_copy_file`); a step
     whose picture is missing or not a PNG imports WITHOUT a picture (logged, never
@@ -790,12 +798,13 @@ def create_from_workshop(name: str, owner_id: str | None, owner_name: str | None
                     image, width, height = None, 0, 0
             if image is None and "image" in step_source:
                 step_source["image"] = None
-            # An imported step is "left" and "box" (F3, F4): the guide's words say what to do.
+            # An imported step is "left" and "box" (F3, F4): the guide's words say what to do - a frame step (W2f,
+            # the Overview or the Closing) has nothing to click: "none".
             made = {
                 "id": sid, "image": image, "width": width, "height": height, "hotspot": None,
                 "kind": "tooltip", "text": parsed.get("text") or "", "instruction": parsed.get("instruction") or "",
                 "placement": "auto", "chapter": parsed.get("chapter") or "", "note": parsed.get("note") or "",
-                "narration": "", "source": step_source, "click": CLICKS[0], "marker": MARKERS[0],
+                "narration": "", "source": step_source, "click": "none" if source_role(step_source) else CLICKS[0], "marker": MARKERS[0],
             }
             if parsed.get("anchor"):
                 # W2c: where in the guide the step is - kept through every replaced picture and save (C1).

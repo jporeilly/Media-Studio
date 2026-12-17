@@ -738,7 +738,9 @@ class StepSourceIn(BaseModel):
 
 class WorkshopSourceIn(BaseModel):
     """Where an imported step came from (W2) - a course workshop: the course, the slug, the guide image
-    (None when the guide showed none), its alt text and the launcher's file. Informational only."""
+    (None when the guide showed none), its alt text and the launcher's file; and, for the video's Overview or
+    Closing (W2f), its ``role`` - made from the guide's opening or from the figure after its last step, not from an
+    item of it, so Export to course leaves it out. Informational only."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -747,6 +749,7 @@ class WorkshopSourceIn(BaseModel):
     image: str | None = Field(None, max_length=walkthrough_rules.MAX_SOURCE_PATH_CHARS)
     alt: str = Field("", max_length=walkthrough_rules.MAX_ALT_CHARS)
     launcher: str | None = Field(None, max_length=walkthrough_rules.MAX_SOURCE_PATH_CHARS)
+    role: Literal["overview", "closing"] | None = None
 
 
 class WorkshopCaptureSourceIn(WorkshopSourceIn):

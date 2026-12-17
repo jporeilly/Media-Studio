@@ -55,6 +55,23 @@ and a ``nn-slug/guide.md``.
   are not steps; an ``Under the hood`` hint is kept as the ``note`` of the
   step it follows (plain text, ``MAX_NOTE_CHARS``), for the narrated video to
   come;
+- the **frame** (W2f): a guide with a step that opens the course-standard
+  way - a figure under ``_assets/images`` (the target diagram) before its
+  first ``##``/``###`` section (or before its first step, when a step comes
+  earlier), or a workshop hint whose ``**What you'll do**`` list has bullets
+  - gets an **Overview** step before its steps and a **Closing** step after
+  them, each a chapter of its own (``OVERVIEW_CHAPTER``, ``CLOSING_CHAPTER``)
+  and each with a ``role`` in its source (``OVERVIEW_ROLE``, ``CLOSING_ROLE``)
+  in place of an anchor: nothing in the guide is theirs, so the export never
+  writes them and the import gives them no click. The Overview's picture is
+  the LAST such figure before the first section; its instruction the hint's
+  paragraphs as plain text (its ``####`` title, its Prerequisites and its
+  Estimated time left out, with their bullets; the list a line per bullet)
+  then the prose and bullet lists round the figures, in order - a figure
+  alone is said by its alt text. The Closing says "That completes <title>."
+  and, with bullets, "In this workshop you learned to:" over them; its
+  picture is the LAST figure after the last step before a ``#`` heading or a
+  skipped section, the last step's own figure not counted;
 - ``<details>`` blocks, ``:::: tabs`` fences, HTML wrappers (``<figure>``,
   ``<div>``, ``<figcaption>``; the ``<img>`` inside a figure is read, above),
   rules and anything else are skipped;
@@ -114,6 +131,16 @@ MAX_WORKSHOPS = 50
 SKIPPED_SECTIONS = ("troubleshooting", "lab files", "solution")
 #: The one hint kept (as the step's note); every other hint kind is skipped.
 KEPT_HINT = "under the hood"
+#: W2f, the frame round a guide's steps: the chapters of its Overview and its Closing step, and the ``role`` each
+#: carries in its source (``api.schemas.WorkshopSourceIn``) in place of an anchor.
+OVERVIEW_CHAPTER = "Overview"
+CLOSING_CHAPTER = "Closing"
+OVERVIEW_ROLE = "overview"
+CLOSING_ROLE = "closing"
+#: What the Closing says: the lead (``{title}`` the guide's; "this workshop" for none) and, before the What you'll
+#: do bullets, the line that introduces them.
+CLOSING_LEAD = "That completes {title}."
+CLOSING_LEARNED = "In this workshop you learned to:"
 COURSE_FILE = "course.json"
 SUMMARY_FILE = "SUMMARY.md"
 GUIDE_FILE = "guide.md"
@@ -538,6 +565,10 @@ _FENCE = re.compile(r"^\s*(```|~~~)")
 _TABLE_ROW = re.compile(r"^\s*\|.*\|\s*$")
 _RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
 _HINT_KIND = re.compile(r"^\*\*([^*]+?):\*\*\s*(.*)$")
+#: W2f: the workshop hint's line that opens its What you'll do list, and the lines that open what the Overview
+#: leaves out (each with the bullets under it).
+_WHAT_YOU_DO = re.compile(r"^what you['’]ll do\b", re.I)
+_INTRO_DROPPED = re.compile(r"^(?:prerequisites?|estimated\s+time)\s*:", re.I)
 
 
 @dataclass
@@ -765,6 +796,10 @@ class ParsedGuide:
     steps: list[ParsedStep]
     chapters: list[str]
     truncated: bool = False
+    #: W2f: the frame round the steps - the Overview before them, the Closing after - or None each when the guide
+    #: has none (:func:`frame_steps`); neither is in ``steps`` or ``chapters``, neither has a span or an anchor.
+    overview: ParsedStep | None = None
+    closing: ParsedStep | None = None
 
 
 def _hint_kind(quote: list[str]) -> tuple[str, list[str]]:
@@ -870,8 +905,104 @@ def source_path(value: str | None) -> str | None:
     return clean if clean and len(clean) <= rules.MAX_SOURCE_PATH_CHARS else None
 
 
+def intro_parts(quote: list[str]) -> tuple[list[str], list[str]]:
+    """What the Overview says of the workshop hint (W2f), and the What you'll do bullets: the hint's paragraphs as
+    plain text - its ``####`` title left out, a wrapped line joined to the line before it, a bullet a line of its
+    own - the bullets under "**What you'll do**" collected as the bullets too, until the next paragraph; the
+    Prerequisites and the Estimated time (``_INTRO_DROPPED``), with their bullets, left out. Pure."""
+    _kind, body = _hint_kind(quote)
+    paragraphs: list[list[str]] = [[]]
+    bullets: list[str] = []
+    dropping = collecting = in_dropped = False
+    for raw in body:
+        stripped = raw.strip()
+        if not stripped:
+            if paragraphs[-1]:
+                paragraphs.append([])
+            in_dropped = False
+            continue
+        if _HEADING.match(stripped):
+            continue
+        bullet = _BULLET.match(stripped)
+        if bullet:
+            if dropping:
+                continue
+            line = plain_text(bullet.group(2))
+            if line:
+                paragraphs[-1].append(line)
+                if collecting:
+                    bullets.append(line)
+            continue
+        plain = plain_text(stripped)
+        if not plain or in_dropped:
+            continue
+        if paragraphs[-1]:
+            # A wrapped line continues the line before it (a bullet's second line included).
+            paragraphs[-1][-1] = f"{paragraphs[-1][-1]} {plain}".strip()
+            if collecting and bullets:
+                bullets[-1] = paragraphs[-1][-1]
+            continue
+        if _INTRO_DROPPED.match(plain):
+            dropping, collecting, in_dropped = True, False, True
+            continue
+        dropping = False
+        if collecting and bullets:
+            collecting = False
+        if _WHAT_YOU_DO.match(plain):
+            collecting = True
+        paragraphs[-1].append(plain)
+    return ["\n".join(lines) for lines in paragraphs if lines], bullets
+
+
+def _is_picture(block: Block) -> bool:
+    """Whether the block is a figure the import can take: an image whose path names a PNG under ``_assets/images``."""
+    return block.kind == "image" and image_relative_path("x", block.attrs["path"]) is not None
+
+
+def frame_steps(blocks: list[Block], steps: list[ParsedStep], title: str, indexes: list[int]) -> tuple[ParsedStep | None, ParsedStep | None]:
+    """The frame round a guide's steps (W2f): its Overview and its Closing step, or None each - by the module
+    docstring's rule. ``indexes`` is the block index of each of ``steps``, in order. The preamble is every block
+    before the first ``##``/``###`` heading, or before the first step when one comes earlier; the frame is made when
+    the guide has a step and the preamble holds a picture or a workshop hint with What you'll do bullets. Neither
+    step has a span or an anchor: nothing in the guide is theirs. Pure."""
+    if not steps or not indexes:
+        return None, None
+    cut = next((i for i, b in enumerate(blocks) if b.kind == "heading" and b.level in (2, 3)), None)
+    preamble = blocks[: indexes[0] if cut is None else min(cut, indexes[0])]
+    hint = next((b for b in preamble if b.kind == "quote"), None)
+    spoken, bullets = intro_parts(hint.lines) if hint is not None else ([], [])
+    prose = [_block_paragraph(b) for b in preamble if b.kind in ("prose", "bullets")]
+    picture = next((b for b in reversed(preamble) if _is_picture(b)), None)
+    if picture is None and not bullets:
+        return None, None
+    paragraphs = [p.replace("\r", "").strip() for p in spoken + prose if p.strip()]
+    if not paragraphs:
+        paragraphs = [picture.text.strip() or title.strip() or OVERVIEW_CHAPTER]
+    overview = ParsedStep(chapter=OVERVIEW_CHAPTER, instruction=join_within(paragraphs, rules.MAX_INSTRUCTION_CHARS))
+    overview.text = first_sentence(overview.instruction)[: rules.MAX_STEP_TEXT]
+    if picture is not None:
+        overview.image, overview.alt = picture.attrs["path"], picture.text[: rules.MAX_ALT_CHARS]
+    tail: list[Block] = []
+    for block in blocks[indexes[-1] + 1:]:
+        if block.kind == "heading" and (block.level == 1 or block.text.lower().strip() in SKIPPED_SECTIONS):
+            break
+        tail.append(block)
+    pictures = [b for b in tail if _is_picture(b)]
+    if steps[-1].image is not None and pictures:
+        pictures = pictures[1:]  # the first figure after the last step is that step's own
+    said = [CLOSING_LEAD.format(title=title.strip() or "this workshop")]
+    if bullets:
+        said.append("\n".join([CLOSING_LEARNED, *bullets]))
+    closing = ParsedStep(chapter=CLOSING_CHAPTER, instruction=join_within(said, rules.MAX_INSTRUCTION_CHARS))
+    closing.text = first_sentence(closing.instruction)[: rules.MAX_STEP_TEXT]
+    if pictures:
+        closing.image, closing.alt = pictures[-1].attrs["path"], pictures[-1].text[: rules.MAX_ALT_CHARS]
+    return overview, closing
+
+
 def parse_guide(text: str, launchers: dict[str, str] | None = None) -> ParsedGuide:
-    """The guide's chapters and steps, by the rules in the module docstring. Pure."""
+    """The guide's chapters and steps, by the rules in the module docstring, and the frame round them (W2f:
+    ``overview`` and ``closing``, :func:`frame_steps`). Pure."""
     labels = launchers or {}
     title = ""
     steps: list[ParsedStep] = []
@@ -899,7 +1030,8 @@ def parse_guide(text: str, launchers: dict[str, str] | None = None) -> ParsedGui
         return step
 
     blocks = blocks_of(text)
-    for block in blocks:
+    indexes: list[int] = []  # W2f: the block index of each step, for the frame
+    for index, block in enumerate(blocks):
         if block.kind == "heading":
             if block.level == 1:
                 if not title:
@@ -917,13 +1049,15 @@ def parse_guide(text: str, launchers: dict[str, str] | None = None) -> ParsedGui
         if block.kind == "item":
             step = ParsedStep(section=section, start_line=block.start + 1, _block_end=block.end)
             step._paragraphs.append(_item_paragraph(block.lines))
-            start_step(step)
+            if start_step(step) is not None:
+                indexes.append(index)
             continue
         if block.kind == "launcher":
             step = ParsedStep(launcher={"id": block.attrs["id"], "path": source_path(block.attrs.get("path")), "label": block.text},
                               section=section, start_line=block.start + 1, _block_end=block.end)
             step._paragraphs.append(launcher_instruction(block.text, block.attrs.get("path"), labels, block.attrs["id"]))
-            start_step(step)
+            if start_step(step) is not None:
+                indexes.append(index)
             continue
         if block.kind == "image":
             if open_step is not None and open_step.image is None and image_relative_path("x", block.attrs["path"]) is not None:
@@ -960,7 +1094,8 @@ def parse_guide(text: str, launchers: dict[str, str] | None = None) -> ParsedGui
         step.end_line = max(step._block_end, _last_line(lines, step._block_end, stop)) + 1
         step.key = anchor_key(step.section, step.text)
         seen[step.key] = step.ordinal = seen.get(step.key, 0) + 1
-    return ParsedGuide(title=title, steps=steps, chapters=chapters, truncated=truncated)
+    overview, closing = frame_steps(blocks, steps, title, indexes)
+    return ParsedGuide(title=title, steps=steps, chapters=chapters, truncated=truncated, overview=overview, closing=closing)
 
 
 #: The blocks a step's span ends before (W2c): each starts something of its own.
@@ -988,23 +1123,28 @@ def anchor_key(section: str, sentence: str) -> str:
 def preview(course: dict, workshop: dict, parsed: ParsedGuide, folder: Path) -> dict:
     """What the import would make, without writing anything: the name, the chapters, each step with its
     instruction, its text, whether a picture was found (resolving under the course), the launcher if any,
-    whether a note was kept; the counts; a message when there are no steps or pictures are missing."""
+    whether a note was kept; the counts; a message when there are no steps or pictures are missing. The frame's
+    steps (W2f) are rows like the others - first and last, each in its own chapter, with its ``role``."""
     missing: list[str] = []
     rows = []
-    for number, (step, in_chapter) in enumerate(zip(parsed.steps, running_chapters(parsed.steps)), start=1):
+    for number, (step, in_chapter, role) in enumerate(framed_steps(parsed), start=1):
         rel = image_relative_path(workshop["slug"], step.image)
         found = resolve_image(folder, workshop["slug"], step.image) is not None if rel else False
         if rel and not found:
             missing.append(posixpath.basename(rel))
-        rows.append({
+        row = {
             "number": number, "chapter": step.chapter, "instruction": step.instruction, "text": step.text,
             "picture": found, "image": posixpath.basename(rel) if rel else None, "alt": step.alt,
             "launcher": step.launcher, "note": bool(step.note),
             # W2e: the chapter the step is IN (the dialog's ticks; ``skip_chapters`` names these).
             "in_chapter": in_chapter,
-        })
+        }
+        if role is not None:
+            row["role"] = role  # W2f: the Overview or the Closing
+        rows.append(row)
+    chapters = framed_chapters(parsed)
     pictures = sum(1 for r in rows if r["picture"])
-    counts = {"steps": len(rows), "chapters": len(parsed.chapters), "pictures": pictures, "to_capture": len(rows) - pictures}
+    counts = {"steps": len(rows), "chapters": len(chapters), "pictures": pictures, "to_capture": len(rows) - pictures}
     messages = []
     if not rows:
         messages.append("No steps were found in this guide: the walkthrough will be empty.")
@@ -1018,7 +1158,7 @@ def preview(course: dict, workshop: dict, parsed: ParsedGuide, folder: Path) -> 
         "course": {"id": course["id"], "title": course["title"], "version": course["version"]},
         "workshop": {"slug": workshop["slug"], "title": workshop.get("title") or parsed.title, "section": workshop.get("section", ""),
                      "estimatedMinutes": workshop.get("estimatedMinutes"), "stepCount": workshop.get("stepCount")},
-        "name": name, "chapters": list(parsed.chapters), "steps": rows, "counts": counts,
+        "name": name, "chapters": chapters, "steps": rows, "counts": counts,
         "message": " ".join(messages) or None,
     }
 
@@ -1034,26 +1174,55 @@ def running_chapters(steps: list[ParsedStep]) -> list[str]:
     return out
 
 
+def framed_steps(parsed: ParsedGuide) -> list[tuple[ParsedStep, str, str | None]]:
+    """The steps an import takes, in order (W2f): the Overview first and the Closing last when the guide has them,
+    each IN a chapter of its own name, and the guide's steps between with the chapter each is in
+    (:func:`running_chapters`) - with, third, the frame step's role (``OVERVIEW_ROLE``, ``CLOSING_ROLE``), None for
+    a step of the guide. What the preview lists and ``skip_chapters`` names. Pure."""
+    out: list[tuple[ParsedStep, str, str | None]] = []
+    if parsed.overview is not None:
+        out.append((parsed.overview, OVERVIEW_CHAPTER, OVERVIEW_ROLE))
+    out += [(step, in_chapter, None) for step, in_chapter in zip(parsed.steps, running_chapters(parsed.steps))]
+    if parsed.closing is not None:
+        out.append((parsed.closing, CLOSING_CHAPTER, CLOSING_ROLE))
+    return out
+
+
+def framed_chapters(parsed: ParsedGuide) -> list[str]:
+    """The chapters as the preview lists them (W2f): "Overview" first and "Closing" last when the guide has them,
+    the guide's own between. Pure."""
+    return ([OVERVIEW_CHAPTER] if parsed.overview is not None else []) + list(parsed.chapters) + ([CLOSING_CHAPTER] if parsed.closing is not None else [])
+
+
 def import_plan(course: dict, workshop: dict, parsed: ParsedGuide, folder: Path, skip_chapters=()) -> list[dict]:
     """The steps ``services.walkthroughs.create_from_workshop`` takes for one workshop: each with its picture as a
-    path proven under the course (or None), its own ``source`` and its anchor. The steps of the chapters named in
-    ``skip_chapters`` are left out (W2e: by the chapter's name as :func:`running_chapters` gives it - "" the steps
-    before the first heading; a name the guide has no chapter of is ignored, so an edited guide gives more steps
-    rather than fewer); a kept step's anchor is its place in the FULL guide, so the export still finds it. Pure."""
+    path proven under the course (or None), its own ``source`` and its anchor - the frame's steps (W2f) first and
+    last, with their ``role`` in the source in place of an anchor. The steps of the chapters named in
+    ``skip_chapters`` are left out (W2e: by the chapter's name as :func:`framed_steps` gives it - "" the steps
+    before the first heading, "Overview" and "Closing" the frame's; a name the guide has no chapter of is ignored,
+    so an edited guide gives more steps rather than fewer); a kept step's anchor is its place in the FULL guide, so
+    the export still finds it. Pure."""
     skip = set(skip_chapters or ())
     steps = []
-    for step, in_chapter in zip(parsed.steps, running_chapters(parsed.steps)):
+    for step, in_chapter, role in framed_steps(parsed):
         if in_chapter in skip:
             continue
         rel = image_relative_path(workshop["slug"], step.image)
         picture = resolve_image(folder, workshop["slug"], step.image) if rel else None
-        steps.append({
+        made = {
             "chapter": step.chapter, "instruction": step.instruction, "text": step.text, "note": step.note,
-            "picture": picture, "anchor": {"key": step.key, "ordinal": step.ordinal},
+            "picture": picture,
             "source": {"course": course["id"], "slug": workshop["slug"], "image": source_path(rel) if picture else None,
                        "alt": rules.strip_control_characters(step.alt)[: rules.MAX_ALT_CHARS],
                        "launcher": source_path((step.launcher or {}).get("path"))},
-        })
+        }
+        if role is None:
+            made["anchor"] = {"key": step.key, "ordinal": step.ordinal}
+        else:
+            # W2f: nothing in the guide is the frame step's - no anchor; its role says what it is, so the export
+            # leaves it out and the import gives it no click.
+            made["source"]["role"] = role
+        steps.append(made)
     return steps
 
 

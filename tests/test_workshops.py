@@ -66,17 +66,24 @@ LAB = "pdi-2hr-lab"
 #: What each guide of the lab parses to: steps, chapter names, pictures found, launchers, notes. Measured on the
 #: course as it is now (0.1.27): its pictures are house figures (``<figure>`` + ``<img src alt>``) since the
 #: content manager's S303 sweep, its section headings carry their number since "labs 01-04 as steps", and each
-#: guide opens on its target diagram and a walk through it since "Walk readers through each course diagram".
+#: guide opens on its target diagram and a walk through it since "Walk readers through each course diagram". Then,
+#: W2f, the frame's pictures: the Overview's (the target diagram, where the guide draws one) and the Closing's (Your
+#: First Win's Graph figure after its last step) - None for one to capture; every guide of the lab opens with a What
+#: you'll do list, so every one has its frame.
 GUIDES = {
-    "00-before-you-start": (1, ["Start Pentaho Data Integration"], 1, 1, 0),
-    "01-first-win": (11, ["1. Open the pipeline", "2. Preview the valid rows", "3. Preview the rejects", "4. Look inside a step"], 2, 1, 3),
-    "02-build-the-pipeline": (26, ["1. Create a new transformation", "2. Read the file", "3. Validate the keys", "4. Send the rejects to a file", "5. Run it"], 9, 0, 2),
+    "00-before-you-start": (1, ["Start Pentaho Data Integration"], 1, 1, 0, None, None),
+    "01-first-win": (11, ["1. Open the pipeline", "2. Preview the valid rows", "3. Preview the rejects", "4. Look inside a step"], 2, 1, 3,
+                     "retailer-pipeline-target.png", "1788270238088.png"),
+    "02-build-the-pipeline": (26, ["1. Create a new transformation", "2. Read the file", "3. Validate the keys", "4. Send the rejects to a file", "5. Run it"], 9, 0, 2,
+                              "build-the-pipeline.png", None),
     "03-enrich-and-join": (32, ["1. Read the customer master (JSON)", "2. Read the product catalog", "3. Enrich with two lookups",
-                                "4. Compute revenue and margin", "5. Join the region reference (a merge join)", "6. Dummy Step", "7. Run it"], 16, 0, 2),
-    "04-track-history-scd": (23, ["1. Connect to the database", "2. Configure the dimension step", "3. First load", "4. Now change history"], 9, 0, 1),
-    "05-metadata-injection": (25, ["1. The template", "2. The injector", "3. The driver job", "4. Run and extend"], 13, 0, 2),
-    "09-bring-your-own-data": (7, ["Read your file"], 0, 0, 0),
-    "10-from-lab-to-production": (7, ["Watch: the production shape", "Where does it hurt?", "Before you go"], 0, 2, 0),
+                                "4. Compute revenue and margin", "5. Join the region reference (a merge join)", "6. Dummy Step", "7. Run it"], 16, 0, 2,
+                           "1789472862690.png", None),
+    "04-track-history-scd": (23, ["1. Connect to the database", "2. Configure the dimension step", "3. First load", "4. Now change history"], 9, 0, 1,
+                             "scd2-before-after.png", None),
+    "05-metadata-injection": (25, ["1. The template", "2. The injector", "3. The driver job", "4. Run and extend"], 13, 0, 2, None, None),
+    "09-bring-your-own-data": (7, ["Read your file"], 0, 0, 0, None, None),
+    "10-from-lab-to-production": (7, ["Watch: the production shape", "Where does it hurt?", "Before you go"], 0, 2, 0, None, None),
 }
 
 FIRST_WIN_FIRST = "Open win_preview.ktr in Pentaho Data Integration."
@@ -182,19 +189,32 @@ def _link_directory(link: Path, target: Path) -> bool:
 
 @pytest.mark.parametrize("slug", list(GUIDES))
 def test_every_guide_of_the_lab_parses_to_its_steps_chapters_pictures_launchers_and_notes(lab, slug):
-    steps, chapters, pictures, launchers, notes = GUIDES[slug]
+    steps, chapters, pictures, launchers, notes, overview_picture, closing_picture = GUIDES[slug]
     course, workshop, text, folder = workshops.load_workshop(lab, LAB, slug)
     parsed = workshops.parse_guide(text, course["launchers"])
     assert len(parsed.steps) == steps, [s.text for s in parsed.steps]
     assert parsed.chapters == chapters
     assert [s.chapter for s in parsed.steps if s.chapter] == chapters, "the first step of each section carries the chapter"
     assert not parsed.truncated
+    # W2f: the frame - every guide of the lab opens with a What you'll do list, so each has one; its pictures are the
+    # guide's target diagram and, after the last step, Your First Win's Graph figure; the rest are captured.
+    overview, closing = parsed.overview, parsed.closing
+    assert overview is not None and closing is not None
+    assert (overview.image.rsplit("/", 1)[-1] if overview.image else None) == overview_picture
+    assert (closing.image.rsplit("/", 1)[-1] if closing.image else None) == closing_picture
+    assert (overview.chapter, closing.chapter) == (workshops.OVERVIEW_CHAPTER, workshops.CLOSING_CHAPTER)
+    assert closing.instruction.startswith(f"That completes {parsed.title}.\n\nIn this workshop you learned to:\n")
+    framed = steps + 2
+    frame_pictures = (overview_picture is not None) + (closing_picture is not None)
     preview = workshops.preview(course, workshop, parsed, folder)
-    assert preview["counts"] == {"steps": steps, "chapters": len(chapters), "pictures": pictures, "to_capture": steps - pictures}
+    assert preview["chapters"] == [workshops.OVERVIEW_CHAPTER, *chapters, workshops.CLOSING_CHAPTER]
+    assert preview["counts"] == {"steps": framed, "chapters": len(chapters) + 2, "pictures": pictures + frame_pictures,
+                                 "to_capture": framed - pictures - frame_pictures}
+    assert [r.get("role") for r in preview["steps"]] == [workshops.OVERVIEW_ROLE, *[None] * steps, workshops.CLOSING_ROLE]
     assert sum(1 for s in parsed.steps if s.launcher) == launchers
     assert sum(1 for s in parsed.steps if s.note) == notes
     assert preview["message"] is None, "every picture the guide names is in _assets"
-    for step in parsed.steps:
+    for step in [overview, *parsed.steps, closing]:
         assert step.instruction.strip() and len(step.instruction) <= walkthroughs.MAX_INSTRUCTION_CHARS
         assert step.text and len(step.text) <= workshops.TOOLTIP_CHARS
         assert len(step.note) <= walkthroughs.MAX_NOTE_CHARS and len(step.chapter) <= walkthroughs.MAX_CHAPTER_CHARS
@@ -249,6 +269,22 @@ def test_the_first_and_last_instruction_of_first_win_spelled_out(lab):
     assert fourth.image == "../_assets/images/1788269301694.png"
     assert fourth.note.startswith("Preview is the real engine, not a simulation\n\nThree words first")
     assert parsed.title == "Your First Win"
+    # W2f, the frame. The Overview: the target diagram before the first section, said with the workshop hint - its
+    # title, its Prerequisites and its Estimated time left out - then the prose round the diagram; the scenario Note
+    # is not said. The Closing: the Graph figure of the step-less section 5, said as the lead and the What you'll do list.
+    overview, closing = parsed.overview, parsed.closing
+    assert overview.image == "../_assets/images/retailer-pipeline-target.png" and overview.alt.startswith("The workshop's target design in three parts.")
+    assert overview.instruction.startswith("Before any theory, see the product do something. You'll open a finished pipeline, run it, and watch it separate good data from bad")
+    assert ("\n\nWhat you'll do\n\nOpen a prepared transformation in Pentaho Data Integration.\nPreview live data at any point in the flow.\n"
+            "See three bad rows get caught automatically.\n\nHere is where the next two hours lead, with the lab that builds each piece.\n\n"
+            "Read the top panel left to right.") in overview.instruction
+    assert overview.instruction.endswith("and Lab 5 shows one template taking in many differently shaped files.")
+    for left_out in ("Workshop - Your First Win", "Prerequisites", "Estimated time", "10 minutes", "The scenario", "Walkthrough: coming soon"):
+        assert left_out not in overview.instruction, left_out
+    assert overview.text == "Before any theory, see the product do something." and overview.chapter == "Overview"
+    assert closing.image == "../_assets/images/1788270238088.png" and closing.chapter == "Closing"
+    assert closing.instruction == ("That completes Your First Win.\n\nIn this workshop you learned to:\nOpen a prepared transformation in Pentaho Data Integration.\n"
+                                   "Preview live data at any point in the flow.\nSee three bad rows get caught automatically.")
 
 
 def test_every_sibling_course_at_least_parses(lab):
@@ -264,6 +300,197 @@ def test_every_sibling_course_at_least_parses(lab):
                 workshops.preview(loaded, workshop, parsed, folder)
                 seen += 1
     assert seen >= len(GUIDES)
+
+
+# -- the frame (W2f): an Overview and a Closing round a guide that opens the course-standard way -------------
+
+#: A guide in the course standard's shape: the title, the workshop hint (its ``####`` title, the intro, What
+#: you'll do, Prerequisites, Estimated time), the Vimeo placeholder, a scenario hint, prose round TWO diagrams,
+#: a tabbed section of two steps, a step-less section with the outcome figure, Troubleshooting with a figure
+#: of its own, Lab Files.
+FRAMED = """# Framed Workshop
+
+> **Warning:**
+>
+> #### Workshop - Framed Workshop
+>
+> Before any theory, see it work. You'll run a pipeline
+> and watch it split good rows from bad.
+>
+> **What you'll do**
+>
+> * Open a prepared transformation.
+> * Preview live data at any point
+>   in the flow.
+> * See three bad rows get caught.
+>
+> **Prerequisites:**
+>
+> * [Before You Start](../00-before/guide.md) completed.
+>
+> **Estimated time:** 10 minutes
+
+<figure>
+
+<figcaption class="pcm-video-caption">Walkthrough: coming soon</figcaption>
+
+</figure>
+
+> **Note:** The scenario. You're the data engineer.
+
+Here is where the next two hours lead.
+
+<div align="center">
+<figure>
+<img src="../_assets/images/part-overview.png" alt="Part 1 overview" width="603">
+<figcaption>Part 1</figcaption>
+</figure>
+</div>
+
+<div align="center">
+<figure>
+<img src="../_assets/images/target.png" alt="The target design in three parts" width="800">
+<figcaption>The pipeline, lab by lab</figcaption>
+</figure>
+</div>
+
+Read the top panel left to right: **Keys present?** sends the rejects up.
+
+:::: tabs
+
+### 1. Open the pipeline
+
+1. Open **win_preview.ktr**.
+
+![The canvas](../_assets/images/canvas.png)
+
+2. Select **Cancel**.
+
+### 2. See the flow
+
+The same file, rendered by the guide's viewer:
+
+<button data-graph="files/win_preview.ktr">View graph</button>
+
+![The graph](../_assets/images/graph.png)
+
+Try the other options.
+
+::::
+
+## Troubleshooting <!-- no-step -->
+
+![Never this one](../_assets/images/trouble.png)
+
+## Lab Files
+
+[win_preview.ktr](./files/win_preview.ktr)
+"""
+FRAMED_IMAGES = {name: _png() for name in ("part-overview.png", "target.png", "canvas.png", "graph.png", "trouble.png")}
+OVERVIEW_SAID = (
+    "Before any theory, see it work. You'll run a pipeline and watch it split good rows from bad.\n\n"
+    "What you'll do\n\n"
+    "Open a prepared transformation.\nPreview live data at any point in the flow.\nSee three bad rows get caught.\n\n"
+    "Here is where the next two hours lead.\n\n"
+    "Read the top panel left to right: Keys present? sends the rejects up."
+)
+CLOSING_SAID = (
+    "That completes Framed Workshop.\n\n"
+    "In this workshop you learned to:\nOpen a prepared transformation.\nPreview live data at any point in the flow.\nSee three bad rows get caught."
+)
+
+
+def test_a_course_standard_guide_parses_to_an_overview_and_a_closing_round_its_steps():
+    parsed = _parse(FRAMED)
+    assert [s.text for s in parsed.steps] == ["Open win_preview.ktr.", "Select Cancel."], "the guide's own steps, as before"
+    assert parsed.chapters == ["1. Open the pipeline"], "a step-less section is no chapter, as before"
+    o, c = parsed.overview, parsed.closing
+    assert o is not None and c is not None
+    # The overview: the LAST diagram before the first section, said with the workshop hint - its title, the
+    # Prerequisites (and their bullet) and the Estimated time left out, a wrapped bullet joined - then the prose
+    # round the diagrams; the scenario hint (a second quote) is not said.
+    assert (o.chapter, o.image, o.alt) == (workshops.OVERVIEW_CHAPTER, "../_assets/images/target.png", "The target design in three parts")
+    assert o.instruction == OVERVIEW_SAID
+    assert o.text == "Before any theory, see it work."
+    assert o.key == "" and o.ordinal == 0 and o.section == "" and o.start_line == 0, "no place in the guide: nothing to anchor"
+    # The closing: the outcome figure after the last step - in the step-less section, before Troubleshooting -
+    # said as the lead and the What you'll do list.
+    assert (c.chapter, c.image, c.alt) == (workshops.CLOSING_CHAPTER, "../_assets/images/graph.png", "The graph")
+    assert c.instruction == CLOSING_SAID and c.text == "That completes Framed Workshop."
+
+
+def test_the_frame_needs_a_diagram_or_a_what_you_will_do_list_and_the_steps_to_frame():
+    bare = _parse("# T\n\n> **Warning:** Intro.\n\n## S\n\n1. Do a.\n2. Do b.\n")
+    assert bare.overview is None and bare.closing is None, "an intro with neither a diagram nor a list frames nothing"
+    assert _parse("# T\n\n> **Warning:**\n>\n> **What you'll do**\n>\n> * A thing.\n\n## S\n\nProse only.\n").overview is None, "no steps, no frame"
+    listed = _parse("# T\n\n> **Warning:**\n>\n> **What you'll do**\n>\n> * A thing.\n\n## S\n\n1. Do a.\n")
+    assert listed.overview is not None and listed.overview.image is None and listed.overview.instruction == "What you'll do\n\nA thing."
+    assert listed.closing is not None and listed.closing.image is None
+    assert listed.closing.instruction == "That completes T.\n\nIn this workshop you learned to:\nA thing."
+    # A diagram alone is said by its alt text; a guide with no title closes "this workshop".
+    pictured = _parse("![The map of the build](../_assets/images/map.png)\n\n## S\n\n1. Do a.\n")
+    assert pictured.overview.instruction == "The map of the build" and pictured.overview.image == "../_assets/images/map.png"
+    assert pictured.closing.instruction == "That completes this workshop."
+    # Steps before any heading: the preamble ends at the first step; the last step's own figure is not the closing's.
+    early = _parse("# T\n\n> **Note:** Intro.\n\n![Map](../_assets/images/map.png)\n\n1. Do a.\n\n![Own](../_assets/images/own.png)\n\n![After](../_assets/images/after.png)\n")
+    assert early.overview.image == "../_assets/images/map.png" and early.steps[0].image == "../_assets/images/own.png"
+    assert early.closing.image == "../_assets/images/after.png"
+    assert _parse("# T\n\n![Map](../_assets/images/map.png)\n\n## S\n\n1. Do a.\n\n![Own](../_assets/images/own.png)\n").closing.image is None
+    # A wrapped Estimated time is left out whole; a figure by URL (the Vimeo placeholder) is no diagram.
+    wrapped = _parse("# T\n\n> **Warning:**\n>\n> **What you'll do**\n>\n> * A thing.\n>\n> **Estimated time:** 10\n> minutes, give or take\n\n"
+                     "![Watch](https://vimeo.com/x)\n\n## S\n\n1. Do a.\n")
+    assert wrapped.overview.instruction == "What you'll do\n\nA thing." and wrapped.overview.image is None
+
+
+def test_the_frame_previews_and_imports_as_two_chapters_that_can_be_left_out(rig):
+    folder = _course(rig["courses"], "demo")
+    _workshop(folder, "01-first", FRAMED, images=FRAMED_IMAGES)
+    course, workshop, text, where = workshops.load_workshop(rig["courses"], "demo", "01-first")
+    parsed = workshops.parse_guide(text, course["launchers"])
+    preview = workshops.preview(course, workshop, parsed, where)
+    assert preview["chapters"] == [workshops.OVERVIEW_CHAPTER, "1. Open the pipeline", workshops.CLOSING_CHAPTER]
+    assert preview["counts"] == {"steps": 4, "chapters": 3, "pictures": 3, "to_capture": 1}
+    assert [(r["number"], r["chapter"], r["in_chapter"], r["picture"], r["image"], r.get("role")) for r in preview["steps"]] == [
+        (1, "Overview", "Overview", True, "target.png", "overview"),
+        (2, "1. Open the pipeline", "1. Open the pipeline", True, "canvas.png", None),
+        (3, "", "1. Open the pipeline", False, None, None),
+        (4, "Closing", "Closing", True, "graph.png", "closing"),
+    ]
+    assert "role" not in preview["steps"][1], "a step of the guide has no role key at all"
+    plan = workshops.import_plan(course, workshop, parsed, where)
+    assert [s["chapter"] for s in plan] == ["Overview", "1. Open the pipeline", "", "Closing"]
+    assert plan[0]["source"] == {"course": "demo", "slug": "01-first", "image": "_assets/images/target.png", "alt": "The target design in three parts",
+                                 "launcher": None, "role": "overview"} and "anchor" not in plan[0]
+    assert plan[-1]["source"]["role"] == "closing" and plan[-1]["source"]["image"] == "_assets/images/graph.png" and "anchor" not in plan[-1]
+    assert "role" not in plan[1]["source"] and plan[1]["anchor"] == {"key": parsed.steps[0].key, "ordinal": 1}
+    assert [s["chapter"] for s in workshops.import_plan(course, workshop, parsed, where, skip_chapters=["Overview"])] == ["1. Open the pipeline", "", "Closing"]
+    assert [s["text"] for s in workshops.import_plan(course, workshop, parsed, where, skip_chapters=["Closing", "1. Open the pipeline"])] == [
+        "Before any theory, see it work."], "the frame's chapters are named like any other; the guide's steps are in theirs"
+    # The route: the frame's steps are steps like any other - a picture copied, no click to make, no anchor.
+    c = rig["admin"]
+    r = c.post("/api/walkthroughs/import", json={"course": "demo", "slug": "01-first"})
+    assert r.status_code == 200, r.text
+    rec = r.json()
+    overview, first, second, closing = rec["steps"]
+    assert (overview["chapter"], overview["click"], overview["instruction"]) == ("Overview", "none", OVERVIEW_SAID)
+    assert overview["image"] == f"step-{overview['id']}.png" and overview["source"]["role"] == "overview" and "anchor" not in overview
+    assert (closing["chapter"], closing["click"], closing["instruction"]) == ("Closing", "none", CLOSING_SAID)
+    assert closing["image"] == f"step-{closing['id']}.png" and closing["source"]["role"] == "closing"
+    assert first["click"] == "left" and "role" not in first["source"] and first["anchor"]["ordinal"] == 1 and second["image"] is None
+    # A capture that replaces the closing's picture keeps its role (the export still knows to leave it out).
+    kept = walkthroughs.captured_source(closing["source"], "abcdef012345", False)
+    assert kept == {"course": "demo", "slug": "01-first", "image": None, "alt": "The graph", "launcher": None, "role": "closing",
+                    "capture_id": "abcdef012345", "annotated": False}
+    assert walkthroughs.captured_source(first["source"], "abcdef012345", True) == {
+        "course": "demo", "slug": "01-first", "image": None, "alt": "The canvas", "launcher": None, "capture_id": "abcdef012345", "annotated": True}
+    # The record saves as it came (the schema takes the role), and the import of several workshops names the frame's
+    # chapters by the workshop like any other.
+    r = c.put(f"/api/walkthroughs/{rec['id']}", json={k: rec[k] for k in ("name", "steps", "revision")})
+    assert r.status_code == 200, r.text
+    # Left out on import, by the chapter's name as any other.
+    r = c.post("/api/walkthroughs/import", json={"course": "demo", "workshops": [{"slug": "01-first", "skip_chapters": ["Overview", "Closing"]}]})
+    assert r.status_code == 200, r.text
+    assert [s["text"] for s in r.json()["steps"]] == ["Open win_preview.ktr.", "Select Cancel."]
 
 
 # -- the plain-text rules, on inline guides ----------------------------------------------------------
