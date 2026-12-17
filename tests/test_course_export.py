@@ -157,11 +157,12 @@ def test_first_win_spans_and_keys_spelled_out(lab):
     steps = workshops.parse_guide(text, course["launchers"]).steps
     spans = [(s.start_line, s.end_line) for s in steps]
     # The launcher alone (the item follows); the first item through its house figure; one-line items in a list; an
-    # item through the prose after its figure, ending before the hint; the last item of the tab before the Note.
-    assert spans == [(44, 44), (46, 62), (66, 66), (67, 79), (109, 109), (110, 116), (130, 133), (135, 135), (136, 138), (151, 151)]
+    # item through its figure and the prose after it, ending before the hint; a wrapped item through its own lines;
+    # the last item of the tab after the hint, before the Note.
+    assert spans == [(61, 61), (63, 79), (94, 94), (95, 107), (144, 144), (145, 151), (153, 153), (174, 177), (179, 179), (180, 182), (195, 195)]
     assert steps[0].key == "open the pipeline :: open win_preview.ktr in pentaho data integration."
     # "Select Cancel to close the dialog" twice in one section: one key, two ordinals.
-    assert (steps[7].key, steps[7].ordinal) == (steps[9].key, 1) and steps[9].ordinal == 2
+    assert (steps[8].key, steps[8].ordinal) == (steps[10].key, 1) and steps[10].ordinal == 2
 
 
 def test_the_span_rules_on_an_inline_guide():
@@ -1021,7 +1022,8 @@ def test_the_real_first_win_exports_and_still_parses_the_same(lab, rig, monkeypa
     guide = rig["courses"] / LAB / "01-first-win" / "guide.md"
     original = guide.read_bytes()
     plan = _plan(c, rec["id"])
-    assert len(plan["placed"]) == 8 and plan["not_placed"] == [] and len(plan["skipped"]) == 2
+    steps, _chapters, pictures, _launchers, _notes = GUIDES["01-first-win"]
+    assert len(plan["placed"]) == steps - pictures and plan["not_placed"] == [] and len(plan["skipped"]) == pictures
     config._config["courses_export"] = True
     assert _write(c, rec["id"], plan["guide_sha256"]).status_code == 200
     text = guide.read_bytes().decode("utf-8")

@@ -64,17 +64,18 @@ COURSES_SRC = Path(os.environ.get("MEDIA_STUDIO_COURSES_SRC") or (REPO_ROOT.pare
 LAB = "pdi-2hr-lab"
 
 #: What each guide of the lab parses to: steps, chapter names, pictures found, launchers, notes. Measured on the
-#: course as it is now (0.1.25): its pictures are house figures (``<figure>`` + ``<img src alt>``) since the
-#: content manager's S303 sweep, its section headings carry their number since "labs 01-04 as steps".
+#: course as it is now (0.1.27): its pictures are house figures (``<figure>`` + ``<img src alt>``) since the
+#: content manager's S303 sweep, its section headings carry their number since "labs 01-04 as steps", and each
+#: guide opens on its target diagram and a walk through it since "Walk readers through each course diagram".
 GUIDES = {
     "00-before-you-start": (1, ["Start Pentaho Data Integration"], 1, 1, 0),
-    "01-first-win": (10, ["1. Open the pipeline", "2. Preview the valid rows", "3. Preview the rejects", "4. Look inside a step"], 2, 1, 3),
-    "02-build-the-pipeline": (23, ["2. Read the file", "3. Validate the keys", "4. Send the rejects to a file", "5. Run it"], 9, 0, 2),
-    "03-enrich-and-join": (28, ["1. Read the customer master (JSON)", "2. Read the product catalog", "3. Enrich with two lookups",
-                                "4. Compute revenue and margin", "5. Join the region reference (a merge join)", "6. Dummy Step", "7. Run it"], 15, 0, 2),
-    "04-track-history-scd": (20, ["1. Connect to the database", "2. Configure the dimension step", "3. First load", "4. Now change history"], 9, 0, 1),
-    "05-metadata-injection": (21, ["1. The template", "2. The injector", "3. The driver job", "4. Run and extend"], 13, 0, 2),
-    "09-bring-your-own-data": (5, ["Read your file"], 0, 0, 0),
+    "01-first-win": (11, ["1. Open the pipeline", "2. Preview the valid rows", "3. Preview the rejects", "4. Look inside a step"], 2, 1, 3),
+    "02-build-the-pipeline": (26, ["1. Create a new transformation", "2. Read the file", "3. Validate the keys", "4. Send the rejects to a file", "5. Run it"], 9, 0, 2),
+    "03-enrich-and-join": (32, ["1. Read the customer master (JSON)", "2. Read the product catalog", "3. Enrich with two lookups",
+                                "4. Compute revenue and margin", "5. Join the region reference (a merge join)", "6. Dummy Step", "7. Run it"], 16, 0, 2),
+    "04-track-history-scd": (23, ["1. Connect to the database", "2. Configure the dimension step", "3. First load", "4. Now change history"], 9, 0, 1),
+    "05-metadata-injection": (25, ["1. The template", "2. The injector", "3. The driver job", "4. Run and extend"], 13, 0, 2),
+    "09-bring-your-own-data": (7, ["Read your file"], 0, 0, 0),
     "10-from-lab-to-production": (7, ["Watch: the production shape", "Where does it hurt?", "Before you go"], 0, 2, 0),
 }
 
@@ -85,7 +86,7 @@ FIRST_WIN_SECOND = (
     "If the pipeline - win_preview.ktr - has not displayed in Pentaho Data Integration, select File > Open (Ctrl+O) and open:\n\n"
     "Path to Transformation:\n\n"
     "```\nC:\\Workshop\\pdi-2hr\\02-see-it-work\\01-your-first-win\\win_preview.ktr\n```\n\n"
-    "You should see three connected steps on the canvas: a file reader, a filter, and two end points — one for valid rows, one for rejects."
+    "You should see four connected steps on the canvas: a file reader, a filter, and two end points — one for valid rows, one for rejects."
 )
 
 
@@ -219,8 +220,10 @@ def test_the_lab_lists_its_eight_workshops_in_summary_order(lab):
 def test_the_first_and_last_instruction_of_first_win_spelled_out(lab):
     course, workshop, text, folder = workshops.load_workshop(lab, LAB, "01-first-win")
     # The guide writes its pictures as house figures only (``<figure>`` + ``<img src alt>``), no Markdown image: its
-    # two pictures below are read from ``<img>`` tags (the third figure is in a section with no step).
-    assert "![" not in text and text.count("<img ") == 3 and text.count("<figure>") == 4
+    # two pictures below are read from ``<img>`` tags; of the other six figures one is the Vimeo placeholder (no
+    # ``<img>``), one the target diagram before the first section, three sit before a section's items and one in a
+    # section with no step - none is a step's.
+    assert "![" not in text and text.count("<img ") == 7 and text.count("<figure>") == 8
     parsed = workshops.parse_guide(text, course["launchers"])
     first, second, last = parsed.steps[0], parsed.steps[1], parsed.steps[-1]
     # The launcher button, placed where it stands: the file's name and the launcher's label from course.json.

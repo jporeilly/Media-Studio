@@ -64,7 +64,7 @@ What becomes what, by the parser's rules:
 - **hints** (the `> **Note:**`, `> **Tip:**`, `> **Warning:**`, `> **Critical:**` and Key Takeaways quotes) are not steps and are left out - except each `> **Under the hood:**` hint, which is kept as the **note** of the step it follows, for the narrated video to come: the player does not show it, the transcript does not say it, and the builder only says a step has one.
 - `<details>` blocks, the guide's HTML wrappers and rules are skipped; at most 500 steps are read from one guide, and a walkthrough still holds at most 200.
 
-The guides of the **PDI in 2 Hours** lab, as a measure: *Your First Win* imports as 10 steps in 4 chapters with 2 pictures from the guide and 8 to capture; *Build the Pipeline Yourself* as 23 steps, 9 pictures; *Enrich and Join* as 28 steps, 15 pictures; *Before You Start* as a single launcher step with its welcome-screen picture.
+The guides of the **PDI in 2 Hours** lab, as a measure: *Your First Win* imports as 11 steps in 4 chapters with 2 pictures from the guide and 9 to capture; *Build the Pipeline Yourself* as 26 steps, 9 pictures; *Enrich and Join* as 32 steps, 16 pictures; *Before You Start* as a single launcher step with its welcome-screen picture.
 
 ### Capture the steps
 
